@@ -2,13 +2,14 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, reauthenticateWithPopup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, collection, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, writeBatch,
-  serverTimestamp, Timestamp, arrayUnion, arrayRemove
+  serverTimestamp, Timestamp, arrayUnion, arrayRemove, deleteField, FieldPath
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { toBn, cleanNum, num, partsToMg, gramsToMg, mgToParts, fmtVori, fmtGram, fmtWeight, fmtTaka } from "./weight.js";
 import { CATS, CAT_BADGE, CAT_SHORT, CAT_NAME, TYPE_NAME, countUnit, buckets, bucket, catTotals, checkSale, checkAdd, deleteEffect, summarize, filterEntries } from "./stock.js";
 import { fmtTime, fmtWeekday, dayLabel, dayKey, range, startOfDay, addDays } from "./dates.js";
 import { PIN_LEN, hashPin, verifyPin, afterTry, lockedFor } from "./pin.js";
 import { ICONS, ICON_KEYS, iconFor, FALLBACK_ICON, ICON_CREDITS } from "./icons.js";
+import { normEmail, memberList, inviteList, inviteError, pendingInvite, lastMember, personName } from "./members.js";
 
 // ===== FIREBASE WEB CONFIG (Firebase console → Project settings → Your apps → Web) =====
 const firebaseConfig = {
@@ -47,7 +48,7 @@ const IC = {
 const svg = (k, s = 24, w = 1.8) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
 const badge = (cat, sz = "") => `<span class="badge${sz === true ? " sm" : sz ? " " + sz : ""} c${cat}">${CAT_BADGE[cat]}</span>`;
 const iconSvg = (key, size) => { const d = ICONS[key] || ICONS[FALLBACK_ICON]; return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="${d.vb}">${d.body}</svg>`; };
-const itemIcon = n => iconFor(n, profile?.itemIcons || {});
+const itemIcon = n => iconFor(n, shop?.itemIcons || {});
 const ibox = (item, size = 44) => `<span class="ibox" style="width:${size}px;height:${size}px">${iconSvg(itemIcon(item), Math.round(size * 0.6))}</span>`;
 const dirDot = (type, size = 22) => `<span class="dir ${type}" style="width:${size}px;height:${size}px">${svg(type === "out" ? "up" : type === "in" ? "down" : "star", Math.round(size * 0.6), 2.4)}</span>`;
 const labT = (ic, text) => `<span class="lab-t"><span class="lab-ic">${svg(ic, 18, 1.8)}</span>${text}</span>`;
@@ -56,8 +57,14 @@ const emptyState = (title, hint = true) => `<div class="empty-state"><span class
 // ===== State =====
 let auth, db, provider;
 let user;               // undefined while Firebase is starting, then null or the signed-in user
-let profile = null;     // users/{uid}
-let entries = [];       // users/{uid}/entries, newest first
+let me = null;          // users/{uid}: this person's shopId, PIN, unit, lock minutes
+let shop = null;        // shops/{shopId}: name, items, members, invites
+let shopGone = false;   // me.shopId is set but the shop can't be read (removed from it)
+let watchedShop = null; // the shopId the shop and entries listeners are on
+let shopUnsubs = [];
+let invite = null;      // invites/{my email}, if any
+let inviteReady = false;
+let entries = [];       // shops/{shopId}/entries, newest first
 let entriesReady = false;
 let lastSync = null;
 let unsubs = [];
@@ -74,12 +81,16 @@ const hist = { range: "month", from: "", to: "", type: "all", item: "", cat: "" 
 let histFilterOpen = false;
 let drafts = loadDrafts();
 
-const pref = () => profile?.unitPref || "vori";
+const pref = () => me?.unitPref || "vori";
 const W = mg => fmtWeight(mg, pref());
-const items = () => profile?.items?.length ? profile.items : DEFAULT_ITEMS;
+const items = () => shop?.items?.length ? shop.items : DEFAULT_ITEMS;
 const userDoc = () => doc(db, "users", user.uid);
-const entriesCol = () => collection(db, "users", user.uid, "entries");
-const lockMs = () => (profile?.lockMinutes || 5) * 60000;
+const shopDoc = (id = me.shopId) => doc(db, "shops", id);
+const entriesCol = () => collection(db, "shops", me.shopId, "entries");
+const myEmail = () => normEmail(user?.email);
+const inviteDoc = em => doc(db, "invites", em);
+const myName = () => personName(user);
+const lockMs = () => (me?.lockMinutes || 5) * 60000;
 
 // ===== Small UI helpers =====
 let toastTimer;
@@ -194,11 +205,16 @@ function render() {
   if (!auth) return;
   if (user === undefined) return show("boot", `<section class="screen center"><div class="spinner" aria-hidden="true"></div><div class="sub">লোড হচ্ছে…</div></section>`);
   if (!user) return loginScreen();
-  if (!profile || !entriesReady) return show("boot", `<section class="screen center"><div class="spinner" aria-hidden="true"></div><div class="sub">ডেটা আনা হচ্ছে…</div></section>`);
-  if (!profile.pin) return pinScreen("set");
+  const loading = () => show("boot", `<section class="screen center"><div class="spinner" aria-hidden="true"></div><div class="sub">ডেটা আনা হচ্ছে…</div></section>`);
+  if (!me || !inviteReady) return loading();
+  if (!me.pin) return pinScreen("set");
   if (locked) return pinScreen("unlock");
-  if (!profile.shopName) return shopNameScreen();
-  if (!profile.setupDone && !entries.length) return setupScreen();
+  const inShop = me.shopId && !shopGone;
+  if (inShop && (!shop || !entriesReady)) return loading();
+  const inv = pendingInvite(invite, inShop ? me.shopId : null);
+  if (inv) return inviteScreen(inv);
+  if (!inShop) return newShopScreen();
+  if (!shop.setupDone && !entries.length) return setupScreen();
   const { name, arg } = route();
   const screens = { home: homeScreen, add: () => entryScreen("in"), sale: () => entryScreen("out"), stock: stockScreen, history: historyScreen, detail: () => detailScreen(arg), settings: settingsScreen };
   (screens[name] || homeScreen)();
@@ -207,7 +223,7 @@ function render() {
 // New data arrived: forms keep what was typed and only refresh their stock lines; other screens redraw.
 function refresh() {
   if (form) return form.update();
-  if (["home", "stock", "history", "detail", "settings"].includes(screen) || screen === "boot") render();
+  if (["home", "stock", "history", "detail", "settings", "invite", "newshop"].includes(screen) || screen === "boot") render();
 }
 
 const appbar = (title, back = "#home") => `<div class="appbar">${back ? `<a class="icon-btn back" href="${back}" aria-label="পেছনে">${svg("back", 24, 2)}</a>` : ""}<h1${back ? "" : ' style="padding:6px 0"'}>${title}</h1></div>`;
@@ -243,7 +259,7 @@ const loadTries = () => { try { return JSON.parse(localStorage.getItem("pinTries
 const saveTries = s => { try { localStorage.setItem("pinTries", JSON.stringify(s)); } catch (e) {} };
 
 function lock() {
-  if (locked || !profile?.pin) return;
+  if (locked || !me?.pin) return;
   locked = true;
   render();
 }
@@ -297,7 +313,7 @@ async function pinComplete(f) {
   const pin = f.buf;
   f.buf = "";
   if (f.step === "check") {
-    const ok = await verifyPin(pin, profile.pin);
+    const ok = await verifyPin(pin, me.pin);
     if (f.mode === "unlock") {
       const st = afterTry(loadTries(), ok, Date.now());
       saveTries(st);
@@ -316,7 +332,7 @@ async function pinComplete(f) {
   try {
     const pinData = await hashPin(pin);
     await withTimeout(updateDoc(userDoc(), { pin: pinData }), SAVE_TIMEOUT);
-    profile.pin = pinData;
+    me.pin = pinData;
     saveTries({});
     const changed = f.mode === "change";
     locked = false; pinFlow = null; lastActive = Date.now();
@@ -340,22 +356,78 @@ async function forgotPin() {
   } catch (e) { toast("যাচাই হয়নি", true); }
 }
 
-// ===== Shop name (first run) =====
-function shopNameScreen() {
-  show("shopname", `<section class="screen center login">
+// ===== No shop yet: start one, or wait for a partner's invite =====
+function newShopScreen() {
+  // Pre-fill from the name an older version kept on the user doc
+  const keep = $("shopIn")?.value ?? me.shopName ?? "";
+  show("newshop", `<section class="screen center login">
     <div class="brandmark" aria-hidden="true">স</div>
-    <h1>দোকানের নাম</h1>
+    ${shopGone ? `<p class="warn">আপনাকে আগের দোকান থেকে সরানো হয়েছে।</p>` : ""}
+    <h1>নতুন দোকান</h1>
     <p>অ্যাপের উপরে এই নাম দেখাবে। পরে সেটিংস থেকে বদলাতে পারবেন।</p>
-    <input class="field left" id="shopIn" maxlength="40" placeholder="যেমন: মা জুয়েলার্স" style="max-width:320px" autocomplete="off">
+    <input class="field left" id="shopIn" maxlength="40" placeholder="যেমন: মা জুয়েলার্স" style="max-width:320px" autocomplete="off" value="${esc(keep)}">
     <button type="button" class="btn primary needs-net" data-act="saveShop">পরের ধাপ</button>
+    <div class="info tint" style="max-width:320px;width:100%;text-align:left;flex-direction:column;align-items:flex-start;gap:6px;margin-top:12px"><b style="text-align:left">অংশীদারের দোকানে যোগ দেবেন?</b>
+      <span>দোকান না খুলে, অংশীদারকে সেটিংস → মালিক থেকে এই Gmail-এ আমন্ত্রণ পাঠাতে বলুন:</span><b style="text-align:left;word-break:break-all">${esc(myEmail())}</b>
+      <span class="muted-sm">আমন্ত্রণ এলে এখানে নিজে থেকেই দেখাবে।</span></div>
   </section>`);
   actions.saveShop = async btn => {
     const v = $("shopIn").value.trim();
     if (!v) return toast("দোকানের নাম দিন", true);
     if (!needNet()) return;
     await busy(btn, async () => {
-      try { await withTimeout(updateDoc(userDoc(), { shopName: v }), SAVE_TIMEOUT); profile.shopName = v; render(); }
-      catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); }
+      try {
+        const ref = doc(collection(db, "shops"));
+        const b = writeBatch(db);
+        b.set(ref, {
+          shopName: v, items: DEFAULT_ITEMS, itemIcons: {}, setupDone: false,
+          memberUids: [user.uid], members: { [user.uid]: { name: myName(), email: myEmail() } }, invites: {},
+          createdAt: serverTimestamp()
+        });
+        b.update(userDoc(), { shopId: ref.id });
+        await withTimeout(b.commit(), SAVE_TIMEOUT);
+      } catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); }
+    });
+  };
+}
+
+// ===== A partner invited this Gmail address =====
+function inviteScreen(inv) {
+  const leaving = me.shopId && !shopGone && shop;
+  const alone = leaving && lastMember(shop, user.uid);
+  show("invite", `<section class="screen center login">
+    <div class="brandmark" aria-hidden="true">স</div>
+    <h1>দোকানে যোগ দিন</h1>
+    <p>${inv.byName ? `<b>${esc(inv.byName)}</b> আপনাকে` : "আপনাকে"} <b>${esc(inv.shopName || "একটি দোকান")}</b>-এ যোগ দিতে বলেছেন। যোগ দিলে একই স্টক আর হিসাব দেখবেন ও লিখবেন।</p>
+    ${leaving ? `<p class="warn">যোগ দিলে আপনি “${esc(shop.shopName)}” থেকে বের হয়ে যাবেন।${alone && entries.length ? " সেখানে আর কেউ নেই, তাই ওই দোকানের হিসাব আর কেউ দেখতে পাবে না।" : ""}</p>` : ""}
+    <button type="button" class="btn primary needs-net" data-act="join">যোগ দিন</button>
+    <button type="button" class="btn ghost sm needs-net" data-act="decline">না, থাক</button>
+  </section>`);
+  actions.join = btn => busy(btn, async () => {
+    if (!needNet()) return;
+    const em = myEmail();
+    try {
+      const b = writeBatch(db);
+      b.update(shopDoc(inv.shopId), "memberUids", arrayUnion(user.uid), new FieldPath("members", user.uid), { name: myName(), email: em }, new FieldPath("invites", em), deleteField());
+      if (leaving) b.update(shopDoc(me.shopId), "memberUids", arrayRemove(user.uid), new FieldPath("members", user.uid), deleteField());
+      b.update(userDoc(), { shopId: inv.shopId });
+      b.delete(inviteDoc(em));
+      await withTimeout(b.commit(), SAVE_TIMEOUT);
+      // Re-joining the shop you were removed from: shopId doesn't change, but the refused listeners have stopped
+      if (watchedShop === inv.shopId) { stopShop(); watchShop(inv.shopId); }
+      toast("যোগ দিয়েছেন");
+      go("#home");
+    } catch (e) { toast("যোগ দেওয়া যায়নি — আমন্ত্রণ হয়তো বাতিল হয়েছে", true); }
+  });
+  actions.decline = async btn => {
+    const ok = await confirmSheet({ title: "আমন্ত্রণ বাদ দেবেন?", body: "পরে যোগ দিতে চাইলে আবার আমন্ত্রণ পাঠাতে বলতে হবে।", ok: "বাদ দিন", danger: true });
+    if (!ok || !needNet()) return;
+    await busy(btn, async () => {
+      const em = myEmail();
+      // Clear it from the shop's pending list first; the rules allow that only while the invite exists
+      try { await withTimeout(updateDoc(shopDoc(inv.shopId), new FieldPath("invites", em), deleteField()), SAVE_TIMEOUT); } catch (e) {}
+      try { await withTimeout(deleteDoc(inviteDoc(em)), SAVE_TIMEOUT); }
+      catch (e) { toast("হয়নি — আবার চেষ্টা করুন", true); }
     });
   };
 }
@@ -395,12 +467,9 @@ function itemSheet({ name = "", icon = FALLBACK_ICON, existing = false }) {
 async function addItem(name, icon) {
   if (!needNet()) return false;
   try {
-    await withTimeout(updateDoc(userDoc(), {
-      items: profile.items ? arrayUnion(name) : [...DEFAULT_ITEMS, name],
-      itemIcons: { ...(profile.itemIcons || {}), [name]: icon }
-    }), SAVE_TIMEOUT);
-    if (!profile.items?.includes(name)) profile.items = [...items(), name];
-    profile.itemIcons = { ...(profile.itemIcons || {}), [name]: icon };
+    await withTimeout(updateDoc(shopDoc(), "items", shop.items ? arrayUnion(name) : [...DEFAULT_ITEMS, name], new FieldPath("itemIcons", name), icon), SAVE_TIMEOUT);
+    if (!shop.items?.includes(name)) shop.items = [...items(), name];
+    shop.itemIcons = { ...(shop.itemIcons || {}), [name]: icon };
     toast("যোগ হয়েছে");
     return true;
   } catch (e) { toast("যোগ হয়নি — আবার চেষ্টা করুন", true); return false; }
@@ -630,13 +699,17 @@ function makeForm(mode) {
   return { html, bind, update, reset, take, s, closePad, pressPad, padOpen: () => !!s.padField };
 }
 
+// Who made an entry
+const by = () => ({ byUid: user.uid, byName: myName() });
+const byLabel = e => e.byUid === user.uid ? "আপনি" : (shop?.members?.[e.byUid]?.name || e.byName || "");
+
 // Save one entry. The document id is picked once and reused on retry, so a slow save that went through
 // is never saved twice.
 async function saveEntry(f, type) {
   const v = f.take();
   if (!v || !needNet()) return null;
   f.pending = f.pending || { ref: doc(entriesCol()), at: new Date() };
-  const data = { type, item: v.item, cat: v.cat, pieces: v.pieces, mg: v.mg, at: Timestamp.fromDate(f.pending.at), createdAt: serverTimestamp() };
+  const data = { type, item: v.item, cat: v.cat, pieces: v.pieces, mg: v.mg, at: Timestamp.fromDate(f.pending.at), createdAt: serverTimestamp(), ...by() };
   if (type === "out") data.price = v.price;
   try {
     await withTimeout(setDoc(f.pending.ref, data), SAVE_TIMEOUT);
@@ -707,7 +780,7 @@ function setupScreen() {
   actions.skip = async () => {
     const ok = await confirmSheet({ title: "শুরুর স্টক পরে দেবেন?", body: drafts.length ? "তালিকায় যা যোগ করেছেন তা সেভ হবে না।" : "পরে 'স্টক যোগ' দিয়ে দিতে পারবেন।", ok: "হ্যাঁ, পরে" });
     if (!ok || !needNet()) return;
-    try { await withTimeout(updateDoc(userDoc(), { setupDone: true }), SAVE_TIMEOUT); profile.setupDone = true; drafts = []; saveDrafts(); go("#home"); }
+    try { await withTimeout(updateDoc(shopDoc(), { setupDone: true }), SAVE_TIMEOUT); shop.setupDone = true; drafts = []; saveDrafts(); go("#home"); }
     catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); }
   };
   actions.saveAll = btn => busy(btn, async () => {
@@ -719,11 +792,11 @@ function setupScreen() {
       const at = Timestamp.fromDate(new Date());
       for (let i = 0; i < drafts.length; i += 400) {
         const batch = writeBatch(db);
-        drafts.slice(i, i + 400).forEach(d => batch.set(doc(entriesCol(), d.id), { type: "opening", item: d.item, cat: d.cat, pieces: d.pieces, mg: d.mg, at, createdAt: serverTimestamp() }));
+        drafts.slice(i, i + 400).forEach(d => batch.set(doc(entriesCol(), d.id), { type: "opening", item: d.item, cat: d.cat, pieces: d.pieces, mg: d.mg, at, createdAt: serverTimestamp(), ...by() }));
         await withTimeout(batch.commit(), SAVE_TIMEOUT * 2);
       }
-      await withTimeout(updateDoc(userDoc(), { setupDone: true }), SAVE_TIMEOUT);
-      profile.setupDone = true;
+      await withTimeout(updateDoc(shopDoc(), { setupDone: true }), SAVE_TIMEOUT);
+      shop.setupDone = true;
       toast(`${toBn(drafts.length)}টা সেভ হয়েছে`);
       drafts = []; saveDrafts();
       go("#home");
@@ -755,7 +828,7 @@ function bindTabbar() {
 const entryRow = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}">
     <span class="ibox-wrap">${ibox(e.item)}<span class="dir-pos">${dirDot(e.type)}</span></span>
     <div class="mid"><div class="t">${esc(e.item)}${badge(e.cat, "xs")}</div>
-      <div class="muted-sm">${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}</div></div>
+      <div class="muted-sm">${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}${(shop?.memberUids?.length > 1 || (e.byUid && e.byUid !== user.uid)) && byLabel(e) ? ` · ${esc(byLabel(e))}` : ""}</div></div>
     <div class="big-n ${e.type}">${e.type === "out" ? "−" : "+"}${toBn(e.pieces)}<span class="u"> ${countUnit(e.item)}</span></div></a>`;
 
 // "১২ ভরি ৪ আনা" → big "১২" + "ভরি ৪ আনা"
@@ -779,7 +852,7 @@ function homeScreen() {
   if (saved) setTimeout(() => { if (screen === "home") homeScreen(); }, UNDO_MS - (Date.now() - lastSaved.at) + 50);
   show("home", `<section class="screen with-tabs">
     <div class="home-top">
-      <div><h1 class="shop">${esc(profile.shopName)}</h1>
+      <div><h1 class="shop">${esc(shop.shopName)}</h1>
         <div class="status">${online ? `<span class="dot"></span>অনলাইন${lastSync ? ` · শেষ আপডেট ${fmtTime(lastSync)}` : ""}` : `<span class="dot off"></span>অফলাইন`}</div></div>
     </div>
     <a class="stock-strip" href="#stock" aria-label="স্টক দেখুন">
@@ -895,6 +968,7 @@ function detailScreen(id) {
       ${kv(countUnit(e.item), toBn(e.pieces))}
       ${kv("ওজন", `${fmtVori(e.mg, { points: true })}<br><span class="muted-sm" style="font-weight:400">${fmtGram(e.mg)}</span>`)}
       ${e.type === "out" ? kv("দাম", typeof e.price === "number" ? fmtTaka(e.price) : "—") : ""}
+      ${kv("লিখেছেন", esc(byLabel(e)) || "—")}
     </div>
     <div style="margin:20px 20px 24px"><button type="button" class="btn dangerline sm needs-net" data-act="del">মুছুন</button></div>
   </section>`);
@@ -921,7 +995,14 @@ function settingsScreen() {
   const seg = (act, opts, on) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === on}">${l}</button>`).join("")}</div>`;
   show("settings", `<section class="screen with-tabs">${appbar("সেটিংস", null)}
     <div class="set-sec"><div class="set-h">দোকান</div>
-      <button type="button" class="set-row tap" data-act="shop"><span>দোকানের নাম</span><span class="sub" style="display:flex;align-items:center;gap:4px">${esc(profile.shopName)}${svg("chev", 18, 1.8)}</span></button></div>
+      <button type="button" class="set-row tap" data-act="shop"><span>দোকানের নাম</span><span class="sub" style="display:flex;align-items:center;gap:4px">${esc(shop.shopName)}${svg("chev", 18, 1.8)}</span></button></div>
+    <div class="set-sec"><div class="set-h">মালিক</div>
+      ${memberList(shop, user.uid).map(m => `<div class="set-row"><span style="flex:1;min-width:0"><span style="display:block">${esc(m.name) || "—"}${m.me ? ` <span class="muted-sm">(আপনি)</span>` : ""}</span><span class="muted-sm" style="display:block;word-break:break-all">${esc(m.email)}</span></span>
+        ${m.me ? "" : `<button type="button" class="linkbtn needs-net" style="color:var(--danger)" data-act="rmMember" data-v="${esc(m.uid)}">সরান</button>`}</div>`).join("")}
+      ${inviteList(shop).map(i => `<div class="set-row"><span style="flex:1;min-width:0"><span style="display:block;word-break:break-all">${esc(i.email)}</span><span class="muted-sm" style="display:block">আমন্ত্রণ পাঠানো হয়েছে · এখনো যোগ দেননি</span></span>
+        <button type="button" class="linkbtn needs-net" style="color:var(--sub)" data-act="rmInvite" data-v="${esc(i.email)}">বাতিল</button></div>`).join("")}
+      <button type="button" class="btn outline sm needs-net" style="margin-top:10px;border-style:dashed" data-act="invite">+ অংশীদার যোগ করুন</button>
+      <button type="button" class="btn ghost sm needs-net" style="margin-top:4px;color:var(--danger)" data-act="leave">দোকান ছেড়ে দিন</button></div>
     <div class="set-sec"><div class="set-h">জিনিসের তালিকা</div>
       ${items().map(n => `<button type="button" class="set-row tap" data-act="editItem" data-v="${esc(n)}">${ibox(n, 40)}<span style="flex:1">${esc(n)}</span><span class="sub" style="display:flex">${svg("chev", 18, 1.8)}</span></button>`).join("")}
       <button type="button" class="btn outline sm needs-net" style="margin-top:10px;border-style:dashed" data-act="addItem">+ নতুন জিনিস</button></div>
@@ -930,20 +1011,69 @@ function settingsScreen() {
       <div class="set-row"><span>থিম</span>${seg("theme", [["light", "লাইট"], ["dark", "ডার্ক"], ["auto", "অটো"]], themePref())}</div></div>
     <div class="set-sec"><div class="set-h">নিরাপত্তা</div>
       <button type="button" class="set-row tap" data-act="pin"><span>PIN বদলান</span><span class="sub" style="display:flex">${svg("chev", 18, 1.8)}</span></button>
-      <div class="set-row"><span>নিজে থেকে লক</span>${seg("lockMin", LOCK_CHOICES.map(m => [String(m), `${toBn(m)} মি.`]), String(profile.lockMinutes || 5))}</div></div>
+      <div class="set-row"><span>নিজে থেকে লক</span>${seg("lockMin", LOCK_CHOICES.map(m => [String(m), `${toBn(m)} মি.`]), String(me.lockMinutes || 5))}</div></div>
     <div style="margin:28px 20px 8px"><button type="button" class="btn ghost sm" style="color:var(--danger)" data-act="logout">${svg("out", 20, 1.8)}লগ আউট</button></div>
     <div class="muted-sm" style="text-align:center;margin:0 20px 8px">${esc(user.email || "")}</div>
     <div class="credits">${ICON_CREDITS}</div>
   </section>${tabbar("settings")}`);
   bindTabbar();
-  const save = async (data, okMsg) => {
+  // Shop settings (shared by all owners) go to the shop; unit and lock are each person's own
+  const write = async (ref, args, okMsg) => {
     if (!needNet()) return false;
-    try { await withTimeout(updateDoc(userDoc(), data), SAVE_TIMEOUT); if (okMsg) toast(okMsg); return true; }
+    try { await withTimeout(updateDoc(ref, ...args), SAVE_TIMEOUT); if (okMsg) toast(okMsg); return true; }
     catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); return false; }
   };
+  const save = (data, okMsg) => write(shopDoc(), [data], okMsg);
+  const saveMine = (data, okMsg) => write(userDoc(), [data], okMsg);
   actions.shop = async () => {
-    const v = await promptSheet({ title: "দোকানের নাম", label: "নাম", value: profile.shopName });
-    if (v && v !== profile.shopName && await save({ shopName: v }, "নাম বদলানো হয়েছে")) { profile.shopName = v; settingsScreen(); }
+    const v = await promptSheet({ title: "দোকানের নাম", label: "নাম", value: shop.shopName });
+    if (v && v !== shop.shopName && await save({ shopName: v }, "নাম বদলানো হয়েছে")) { shop.shopName = v; settingsScreen(); }
+  };
+  actions.invite = async () => {
+    const v = await sheet(`<h2>অংশীদার যোগ করুন</h2>
+      <p>যাঁকে যোগ করবেন তাঁর Gmail দিন। উনি সেই Google অ্যাকাউন্ট দিয়ে লগইন করলে যোগ দেওয়ার প্রশ্ন দেখবেন। যোগ দিলে সব স্টক আর হিসাব দেখতে, লিখতে ও মুছতে পারবেন।</p>
+      <label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">Gmail<input class="field left" id="dlgInput" type="email" inputmode="email" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="name@gmail.com"></label>
+      <button type="button" class="btn primary" data-v="ok">আমন্ত্রণ পাঠান</button>
+      <button type="button" class="btn ghost sm" data-v="no">বাতিল</button>`, b => normEmail(b.querySelector("#dlgInput").value));
+    if (v === null) return;
+    const err = inviteError(shop, v);
+    if (err) return toast(err, true);
+    if (!needNet()) return;
+    try {
+      const b = writeBatch(db);
+      b.set(inviteDoc(v), { shopId: me.shopId, shopName: shop.shopName, byName: myName(), at: serverTimestamp() });
+      b.update(shopDoc(), new FieldPath("invites", v), { byName: myName(), at: serverTimestamp() });
+      await withTimeout(b.commit(), SAVE_TIMEOUT);
+      toast("আমন্ত্রণ পাঠানো হয়েছে");
+    } catch (e) { toast("পাঠানো যায়নি — আবার চেষ্টা করুন", true); }
+  };
+  actions.rmInvite = async el => {
+    const em = el.dataset.v;
+    const ok = await confirmSheet({ title: "আমন্ত্রণ বাতিল করবেন?", body: esc(em), ok: "বাতিল করুন", danger: true, cancel: "না" });
+    if (!ok || !await write(shopDoc(), [new FieldPath("invites", em), deleteField()], "বাতিল হয়েছে")) return;
+    // The invite doc may already point at another shop (someone else invited them later); then it isn't ours to delete
+    try { await withTimeout(deleteDoc(inviteDoc(em)), SAVE_TIMEOUT); } catch (e) {}
+  };
+  actions.rmMember = async el => {
+    const m = memberList(shop, user.uid).find(x => x.uid === el.dataset.v);
+    if (!m) return;
+    const ok = await confirmSheet({ title: `${esc(m.name || m.email)}-কে সরাবেন?`, body: "উনি আর এই দোকানের স্টক বা হিসাব দেখতে পারবেন না। ওঁর লেখা এন্ট্রিগুলো থেকে যাবে।", ok: "সরান", danger: true });
+    if (ok) await write(shopDoc(), ["memberUids", arrayRemove(m.uid), new FieldPath("members", m.uid), deleteField()], "সরানো হয়েছে");
+  };
+  actions.leave = async () => {
+    const alone = lastMember(shop, user.uid);
+    const ok = await confirmSheet({
+      title: "দোকান ছেড়ে দেবেন?", danger: true, ok: "ছেড়ে দিন",
+      body: alone ? "আপনি এই দোকানের একমাত্র মালিক। ছেড়ে দিলে এই দোকানের স্টক আর হিসাব আর কেউ দেখতে পাবে না।" : "এই দোকানের স্টক আর হিসাব আর দেখতে পারবেন না। আবার যোগ দিতে অন্য মালিককে আমন্ত্রণ পাঠাতে বলতে হবে।"
+    });
+    if (!ok || !needNet()) return;
+    try {
+      const b = writeBatch(db);
+      b.update(userDoc(), { shopId: deleteField() });
+      b.update(shopDoc(), "memberUids", arrayRemove(user.uid), new FieldPath("members", user.uid), deleteField());
+      await withTimeout(b.commit(), SAVE_TIMEOUT);
+      location.hash = "";
+    } catch (e) { toast("হয়নি — আবার চেষ্টা করুন", true); }
   };
   actions.addItem = async () => {
     const r = await itemSheet({});
@@ -956,8 +1086,8 @@ function settingsScreen() {
     const r = await itemSheet({ name: n, icon: itemIcon(n), existing: true });
     if (!r) return;
     if (r.icon) {
-      if (r.icon !== itemIcon(n) && await save({ itemIcons: { ...(profile.itemIcons || {}), [n]: r.icon } }, "ছবি বদলানো হয়েছে")) {
-        profile.itemIcons = { ...(profile.itemIcons || {}), [n]: r.icon }; settingsScreen();
+      if (r.icon !== itemIcon(n) && await write(shopDoc(), [new FieldPath("itemIcons", n), r.icon], "ছবি বদলানো হয়েছে")) {
+        shop.itemIcons = { ...(shop.itemIcons || {}), [n]: r.icon }; settingsScreen();
       }
       return;
     }
@@ -966,12 +1096,12 @@ function settingsScreen() {
     if (items().length <= 1) return toast("অন্তত একটা জিনিস রাখতে হবে", true);
     const ok = await confirmSheet({ title: `${esc(n)} বাদ দেবেন?`, body: "আগের হিসাবে এই নাম থেকে যাবে, শুধু নতুন এন্ট্রিতে দেখাবে না।", ok: "বাদ দিন", danger: true });
     if (!ok) return;
-    if (!profile.items) await save({ items: DEFAULT_ITEMS.filter(x => x !== n) });
+    if (!shop.items) await save({ items: DEFAULT_ITEMS.filter(x => x !== n) });
     else await save({ items: arrayRemove(n) });
   };
-  actions.unit = async el => { if (el.dataset.v !== pref()) await save({ unitPref: el.dataset.v }); };
+  actions.unit = async el => { if (el.dataset.v !== pref()) await saveMine({ unitPref: el.dataset.v }); };
   actions.theme = el => { setTheme(el.dataset.v); settingsScreen(); };
-  actions.lockMin = async el => { const m = Number(el.dataset.v); if (m !== profile.lockMinutes) await save({ lockMinutes: m }); };
+  actions.lockMin = async el => { const m = Number(el.dataset.v); if (m !== me.lockMinutes) await saveMine({ lockMinutes: m }); };
   actions.pin = () => { pinFlow = null; pinScreen("change"); };
   actions.logout = async () => {
     const ok = await confirmSheet({ title: "লগ আউট করবেন?", body: "আবার ঢুকতে Google দিয়ে লগইন করতে হবে।", ok: "লগ আউট", danger: true });
@@ -980,35 +1110,81 @@ function settingsScreen() {
 }
 
 // ===== Data =====
+const loadFail = () => toast("ডেটা আনা যায়নি — ইন্টারনেট দেখে রিফ্রেশ করুন", true);
+
+function stopShop() {
+  shopUnsubs.forEach(u => u());
+  shopUnsubs = [];
+  watchedShop = null; shop = null; shopGone = false; entries = []; entriesReady = false; lastSaved = null;
+}
+
 function stopData() {
   unsubs.forEach(u => u());
   unsubs = [];
-  profile = null; entries = []; entriesReady = false; lastSync = null; lastSaved = null;
+  stopShop();
+  me = null; invite = null; inviteReady = false; lastSync = null;
 }
 
-let creating = false;
-function startData() {
-  unsubs.push(onSnapshot(userDoc(), snap => {
-    if (!snap.exists()) {
-      if (creating) return;
-      creating = true;
-      setDoc(userDoc(), { shopName: "", items: DEFAULT_ITEMS, unitPref: "vori", setupDone: false, lockMinutes: 5, createdAt: serverTimestamp() })
-        .catch(() => toast("প্রোফাইল তৈরি হয়নি — রিফ্রেশ করুন", true))
-        .finally(() => { creating = false; });
-      return;
-    }
-    const first = !profile;
-    profile = snap.data();
+// The shop doc and its entries, for whichever shop users/{uid}.shopId names
+function watchShop(id) {
+  if (id === watchedShop) return;
+  stopShop();
+  watchedShop = id;
+  if (!id) return;
+  // Removed from the shop (or it's gone): reads are refused from then on
+  const gone = e => {
+    if (watchedShop !== id) return;
+    if (e && e.code !== "permission-denied") return loadFail();
+    shopGone = true; shop = null; entries = []; entriesReady = false;
+    render();
+  };
+  shopUnsubs.push(onSnapshot(shopDoc(id), snap => {
+    if (!snap.exists()) return gone();
+    const first = !shop;
+    shop = snap.data();
+    shopGone = false;
     lastSync = new Date();
     if (first || screen === "boot") render(); else refresh();
-  }, () => toast("ডেটা আনা যায়নি — ইন্টারনেট দেখে রিফ্রেশ করুন", true)));
-
-  unsubs.push(onSnapshot(query(entriesCol(), orderBy("at", "desc")), snap => {
+  }, gone));
+  shopUnsubs.push(onSnapshot(query(collection(db, "shops", id, "entries"), orderBy("at", "desc")), snap => {
     entries = snap.docs.map(d => { const x = d.data(); return { id: d.id, ...x, at: x.at?.toDate?.() || new Date() }; });
     entriesReady = true;
     lastSync = new Date();
     refresh();
-  }, () => toast("ডেটা আনা যায়নি — ইন্টারনেট দেখে রিফ্রেশ করুন", true)));
+  }, gone));
+}
+
+let creating = false;
+function startData() {
+  // With metadata changes, so we also hear when the server has confirmed a write
+  unsubs.push(onSnapshot(userDoc(), { includeMetadataChanges: true }, snap => {
+    if (!snap.exists()) {
+      if (creating) return;
+      creating = true;
+      setDoc(userDoc(), { unitPref: "vori", lockMinutes: 5, createdAt: serverTimestamp() })
+        .catch(() => toast("প্রোফাইল তৈরি হয়নি — রিফ্রেশ করুন", true))
+        .finally(() => { creating = false; });
+      return;
+    }
+    const first = !me;
+    me = snap.data();
+    lastSync = new Date();
+    // Only move to a new shop once the server has the write (creating or joining it): until then the
+    // shop's rules still say no, and a refused read would look like being removed
+    const switched = (me.shopId || null) !== watchedShop && !snap.metadata.hasPendingWrites;
+    if (switched) watchShop(me.shopId || null);
+    if (first || switched || screen === "boot") render(); else refresh();
+  }, loadFail));
+
+  // An invite for this Gmail address shows up live, whether or not this person is in a shop yet
+  const em = myEmail();
+  if (!em) { inviteReady = true; return; }
+  unsubs.push(onSnapshot(inviteDoc(em), snap => {
+    invite = snap.exists() ? snap.data() : null;
+    const first = !inviteReady;
+    inviteReady = true;
+    if (first || screen === "boot") render(); else refresh();
+  }, () => { invite = null; inviteReady = true; render(); }));
 }
 
 // ===== Online / offline, idle lock =====

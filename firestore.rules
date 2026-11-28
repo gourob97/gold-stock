@@ -1,23 +1,72 @@
 rules_version = '2';
-// Each signed-in Google account can only see and change its own data.
-// To allow only the shop owner, add: && request.auth.token.email == "OWNER@gmail.com" to isOwner().
+// One shop, several equal owners.
+//   users/{uid}                 one person's own settings (shopId, PIN hash, unit, lock minutes); only they can see it
+//   shops/{shopId}              shop name, items, members, pending invites; any member can read and change it
+//   shops/{shopId}/entries/{id} stock entries; any member can add or delete
+//   invites/{email}             "join this shop" for a Gmail address; written by a member, read by that address
+// A person who isn't a member can only join a shop they were invited to (adding just themselves),
+// or decline (removing just their own invite).
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isOwner(uid) { return request.auth != null && request.auth.uid == uid; }
+    function signedIn() { return request.auth != null; }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+    function shopPath(shopId) { return /databases/$(database)/documents/shops/$(shopId); }
+    function invitePath(em) { return /databases/$(database)/documents/invites/$(em); }
+    function isMember(shopId) { return signedIn() && request.auth.uid in get(shopPath(shopId)).data.memberUids; }
+    function invitedTo(shopId) {
+      return verified() && exists(invitePath(myEmail())) && get(invitePath(myEmail())).data.shopId == shopId;
+    }
+    function shopShape(d) { return d.memberUids is list && d.members is map && d.invites is map; }
 
     match /users/{uid} {
-      allow read, write: if isOwner(uid);
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /shops/{shopId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
+      // A new shop starts with only its creator in it
+      allow create: if signedIn() && shopShape(request.resource.data)
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.members.keys().hasOnly([request.auth.uid]);
+      // Members can change anything (shop name, items, add/remove members, invites)
+      allow update: if signedIn() && request.auth.uid in resource.data.memberUids && shopShape(request.resource.data)
+        || invitedTo(shopId) && joinOrDecline();
+      allow delete: if false;
+
+      // Only adds themselves to the members, and only touches their own invite
+      function joinOrDecline() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let me = request.auth.uid;
+        return shopShape(after)
+          && after.diff(before).affectedKeys().hasOnly(["memberUids", "members", "invites"])
+          && after.memberUids.toSet().difference(before.memberUids.toSet()).hasOnly([me])
+          && before.memberUids.toSet().difference(after.memberUids.toSet()).size() == 0
+          && after.members.diff(before.members).affectedKeys().hasOnly([me])
+          && after.invites.diff(before.invites).affectedKeys().hasOnly([myEmail()]);
+      }
 
       match /entries/{entryId} {
-        allow read, delete: if isOwner(uid);
-        allow create, update: if isOwner(uid)
+        allow read, delete: if isMember(shopId);
+        allow create, update: if isMember(shopId)
           && request.resource.data.type in ["opening", "in", "out"]
           && request.resource.data.cat in ["22", "21", "deshi"]
           && request.resource.data.item is string && request.resource.data.item.size() > 0 && request.resource.data.item.size() <= 40
           && request.resource.data.pieces is int && request.resource.data.pieces >= 1
           && request.resource.data.mg is int && request.resource.data.mg > 0
-          && (request.resource.data.type != "out" || (request.resource.data.price is number && request.resource.data.price > 0));
+          && (request.resource.data.type != "out" || (request.resource.data.price is number && request.resource.data.price > 0))
+          && request.resource.data.byUid == request.auth.uid
+          && request.resource.data.byName is string && request.resource.data.byName.size() <= 100;
       }
+    }
+
+    match /invites/{em} {
+      allow read: if verified() && myEmail() == em
+        || resource != null && isMember(resource.data.shopId);
+      allow create, update: if isMember(request.resource.data.shopId)
+        && em.size() <= 100 && em.matches("[^@ ]+@[^@ ]+[.][^@ ]+") && em == em.lower();
+      allow delete: if verified() && myEmail() == em || isMember(resource.data.shopId);
     }
   }
 }
