@@ -206,7 +206,7 @@ dialog::backdrop { background: var(--scrim); }
 .sheet .tile.sale { border: 1.5px solid var(--gold); background: transparent; }
 
 .chip:disabled, .catbtn:disabled { opacity: 0.35; cursor: not-allowed; }
-.stock-strip { margin: 14px 20px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-decoration: none; }
+.stock-strip { margin: 14px 20px 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-decoration: none; }
 .ss { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 1px solid var(--line); border-radius: 14px; text-align: center; }
 .ss-w { font-size: 14px; font-weight: 600; line-height: 1.3; }
 
@@ -225,11 +225,16 @@ dialog::backdrop { background: var(--scrim); }
 .big-n.in, .big-n.opening { color: var(--gt); }
 .big-n .u { font-size: 13px; font-weight: 500; color: var(--sub); }
 .w-big { font-size: 15px; font-weight: 600; } .w-big b { font-size: 20px; }
-.ss-w { font-size: 13px; color: var(--sub); } .ss-w b { font-size: 24px; color: var(--tx); font-weight: 700; }
+.ss-w { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
+.ss-big { font-size: 26px; font-weight: 700; line-height: 1.1; color: var(--tx); }
+.ss-rest { font-size: 13px; color: var(--sub); line-height: 1.3; min-height: 1.3em; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ss-n { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--sub); }
 .ss-n svg { color: var(--gt); }
-.today2 { margin: 14px 20px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.today2 { margin: 14px 20px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tb { padding: 14px; border-radius: 16px; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tb-t { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tb-l { font-size: 14px; color: var(--sub); }
+.tb-d { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb.in { background: var(--tint); }
 .tb.out { border: 1px solid var(--line); }
 .tb-n { font-size: 28px; font-weight: 700; line-height: 1.1; }

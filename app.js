@@ -674,6 +674,12 @@ const entryRow = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}
 
 // "১২ ভরি ৪ আনা" → big "১২" + "ভরি ৪ আনা"
 const bigFirst = txt => { const i = txt.indexOf(" "); return i > 0 ? `<b>${txt.slice(0, i)}</b> ${txt.slice(i + 1)}` : `<b>${txt}</b>`; };
+// Stock card weight in two fixed rows: big number, then the rest ("ভরি ৪ আনা"); empty shows ০ / ভরি
+const cardWeight = mg => {
+  const txt = W(mg)[0], i = txt.indexOf(" ");
+  const big = i > 0 ? txt.slice(0, i) : txt, rest = i > 0 ? txt.slice(i + 1) : (pref() === "gram" ? "গ্রাম" : "ভরি");
+  return `<span class="ss-big">${big}</span><span class="ss-rest">${rest}</span>`;
+};
 
 // ===== Home =====
 function homeScreen() {
@@ -691,14 +697,14 @@ function homeScreen() {
         <div class="status">${online ? `<span class="dot"></span>অনলাইন${lastSync ? ` · শেষ আপডেট ${fmtTime(lastSync)}` : ""}` : `<span class="dot off"></span>অফলাইন`}</div></div>
     </div>
     <a class="stock-strip" href="#stock" aria-label="স্টক দেখুন">
-      ${CATS.map(c => `<span class="ss">${badge(c, true)}<span class="ss-w">${bigFirst(W(t[c].mg)[0])}</span><span class="ss-n">${svg("box", 14, 1.8)}${toBn(t[c].pieces)}টি</span></span>`).join("")}
+      ${CATS.map(c => `<span class="ss">${badge(c, true)}<span class="ss-w">${cardWeight(t[c].mg)}</span><span class="ss-n">${svg("box", 14, 1.8)}${toBn(t[c].pieces)}টি</span></span>`).join("")}
     </a>
     ${saved ? `<div class="saved" role="status"><span class="ck">${svg("check", 16, 2.2)}</span>
       <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">সেভ হয়েছে</div><div class="muted-sm">${esc(lastSaved.text)}</div></div>
       <button type="button" class="linkbtn needs-net" data-act="undo">বাতিল</button></div>` : ""}
     ${todays.length ? `<div class="today2">
-      <div class="tb in">${dirDot("in", 40)}<div><div class="tb-n">+${toBn(today.inPieces)}</div><div class="muted-sm">আজ যোগ</div></div></div>
-      <div class="tb out">${dirDot("out", 40)}<div><div class="tb-n">−${toBn(today.outPieces)}</div><div class="muted-sm">আজ বিক্রি${today.priced ? ` · ${fmtTaka(today.outPrice)}` : ""}</div></div></div>
+      <div class="tb in">${dirDot("in", 40)}<div class="tb-t"><div class="tb-n">+${toBn(today.inPieces)}</div><div class="tb-l">আজ যোগ</div><div class="tb-d">${today.inPieces ? W(today.inMg)[0] : "—"}</div></div></div>
+      <div class="tb out">${dirDot("out", 40)}<div class="tb-t"><div class="tb-n">−${toBn(today.outPieces)}</div><div class="tb-l">আজ বিক্রি</div><div class="tb-d">${today.priced ? fmtTaka(today.outPrice) : today.outPieces ? W(today.outMg)[0] : "—"}</div></div></div>
     </div>
     <div class="group"><div class="group-h"><span class="serif" style="font-size:18px;color:var(--tx)">আজ</span><a href="#history" class="gold-link" style="text-decoration:none">সব হিসাব${svg("chev", 16, 2)}</a></div>
       ${todays.map(entryRow).join("")}
@@ -774,8 +780,8 @@ function historyScreen() {
       <select data-in="hCat" aria-label="ক্যাটাগরি" class="${hist.cat ? "on" : ""}"><option value="">ক্যাটাগরি: সব</option>${CATS.map(c => `<option value="${c}"${c === hist.cat ? " selected" : ""}>${CAT_SHORT[c]}</option>`).join("")}</select>
     </div>
     <div class="today2 sm">
-      <div class="tb in">${dirDot("in", 32)}<div><div class="tb-n">+${toBn(s.inPieces)}</div><div class="muted-sm">${W(s.inMg)[0]}</div></div></div>
-      <div class="tb out">${dirDot("out", 32)}<div><div class="tb-n">−${toBn(s.outPieces)}</div><div class="muted-sm">${s.priced ? fmtTaka(s.outPrice) : W(s.outMg)[0]}</div></div></div>
+      <div class="tb in">${dirDot("in", 32)}<div class="tb-t"><div class="tb-n">+${toBn(s.inPieces)}</div><div class="tb-d">${s.inPieces ? W(s.inMg)[0] : "—"}</div></div></div>
+      <div class="tb out">${dirDot("out", 32)}<div class="tb-t"><div class="tb-n">−${toBn(s.outPieces)}</div><div class="tb-d">${s.priced ? fmtTaka(s.outPrice) : s.outPieces ? W(s.outMg)[0] : "—"}</div></div></div>
     </div>
     ${groups.length ? groups.map(g => `<div class="group"><div class="group-h"><span>${dayLabel(g.d)}</span><span>${toBn(g.rows.length)}টি</span></div>${g.rows.map(row).join("")}</div>`).join("") : emptyState("এই সময়ে কিছু নেই", false)}
     <div style="height:24px"></div></section>${tabbar("history")}`);
