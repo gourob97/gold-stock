@@ -288,3 +288,19 @@ body.pad-open .screen { padding-bottom: 330px; }
 [data-pad] { caret-color: transparent; cursor: pointer; }
 .field.active, .money.active { border: 2px solid var(--gold); box-shadow: 0 0 0 3px var(--tint); }
 body.pad-open .toast { bottom: calc(340px + env(safe-area-inset-bottom)); }
+
+/* Which shop you're in */
+.shop-tag { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; max-width: 55%; padding: 5px 10px; border-radius: 999px; background: var(--tint); color: var(--sub); font: inherit; font-size: 13px; border: 1px solid var(--line); }
+.shop-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop-tag svg { flex-shrink: 0; color: var(--gt); }
+.shop-tag.tap { cursor: pointer; color: var(--tx); }
+.hist-top .shop-tag { margin-left: 0; }
+.shop-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--tx); font: inherit; cursor: pointer; text-align: left; }
+.shop-btn .shop-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop-btn svg { flex-shrink: 0; color: var(--gt); }
+.shop-list { display: flex; flex-direction: column; }
+.shop-list .set-row[aria-pressed="true"] { background: var(--tint); border-radius: 12px; }
+.shop-ck { color: var(--gt); display: flex; }
+.invite-banner { margin: 14px 20px 0; padding: 14px; border-radius: 14px; border: 1px solid var(--gt); background: var(--tint); display: flex; flex-direction: column; gap: 12px; }
+.invite-banner .ib-ic { color: var(--gt); display: flex; padding-top: 2px; }
+.invite-banner .row2 .btn { margin: 0; }

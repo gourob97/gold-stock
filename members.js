@@ -33,3 +33,9 @@ export const pendingInvite = (invite, myShopId) => invite?.shopId && invite.shop
 export const lastMember = (shop, myUid) => (shop?.memberUids || []).filter(u => u !== myUid).length === 0;
 
 export const personName = user => (user?.displayName || user?.email || "").slice(0, 100);
+
+// Your shops by name
+export const sortShops = shops => [...(shops || [])].sort((a, b) => (a.shopName || "").localeCompare(b.shopName || "") || a.id.localeCompare(b.id));
+
+// The shop to open when you leave or lose this one: the first other one by name, or null
+export const nextShop = (shops, leavingId) => sortShops(shops).find(s => s.id !== leavingId) || null;

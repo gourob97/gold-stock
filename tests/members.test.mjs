@@ -48,3 +48,13 @@ test("lastMember / personName", () => {
   assert.equal(personName({ displayName: "", email: "a@b.c" }), "a@b.c");
   assert.equal(personName(null), "");
 });
+
+test("sortShops / nextShop", async () => {
+  const { sortShops, nextShop } = await import("../members.js");
+  const shops = [{ id: "c", shopName: "খ দোকান" }, { id: "a", shopName: "ক দোকান" }, { id: "b" }];
+  assert.deepEqual(sortShops(shops).map(s => s.id), ["b", "a", "c"]);
+  assert.equal(shops[0].id, "c"); // not changed in place
+  assert.equal(nextShop(shops, "b").id, "a");
+  assert.equal(nextShop([{ id: "x", shopName: "x" }], "x"), null);
+  assert.equal(nextShop(null, "x"), null);
+});

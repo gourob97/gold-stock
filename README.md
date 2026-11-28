@@ -8,7 +8,8 @@ Vanilla JS PWA on GitHub Pages, Firebase Auth (Google) + Firestore. Same setup a
 - **স্টক যোগ / বিক্রি:** item × category (২২K, ২১K, দেশি), pieces and weight (ভরি-আনা-রতি-পয়েন্ট or grams). Sales also record the total price, and can't take more than the bucket holds.
 - **স্টক:** worked out from the entries, never stored.
 - **হিসাব:** filter by date, type, item and category, with totals. Entries can be deleted with confirmation; a delete that would push stock below zero is blocked.
-- **মালিক (owners):** any owner can invite a partner by Gmail address from Settings. The partner logs in with that Google account and sees a "যোগ দিন" (join) screen. All owners are equal: anyone can add or delete entries, rename the shop, change the item list, invite, or remove another owner. Each entry records who wrote it. Someone who isn't in a shop yet sees their Gmail address on the new-shop screen, and an invite shows up there live.
+- **মালিক (owners):** any owner can invite a partner by Gmail address from Settings. The partner logs in with that Google account and sees a "যোগ দিন" (join) screen. All owners are equal: anyone can add or delete entries, rename the shop, change the item list, invite, or remove another owner. Each entry records who wrote it. Someone who isn't in a shop yet sees their Gmail address on the new-shop screen, and an invite shows up there live. Someone already in a shop gets the invite as a banner at the top of Settings, and joining keeps their other shops.
+- **Several shops:** one person can be in any number of shops. Tap the shop name on হোম (or সেটিংস → দোকান বদলান) to switch or start another. The current shop's name shows on every screen. The current shop is saved on the person's account, so it's the same on all their phones. If they're removed from the shop that's open, the app opens another of their shops.
 - **PIN lock:** a 4-digit PIN after Google login, auto-lock after 1/5/15 idle minutes (PIN, lock time and ভরি/গ্রাম choice are each person's own), 5 wrong tries = 5-minute wait, and "PIN ভুলে গেছেন?" re-checks the Google account.
 - **Other:** offline banner (nothing saves offline), and light/dark/auto theme.
 
@@ -29,8 +30,8 @@ node --test tests/*.test.mjs     # unit tests
 cd tests/rules && npm install && npm test   # Firestore rules tests on the emulator (needs Java; not run in CI)
 ```
 Data:
-- `users/{uid}`: that person's shopId, pin hash, unitPref, lockMinutes. Only they can read it.
-- `shops/{shopId}`: shopName, items, itemIcons, setupDone, memberUids, members (uid → name, email), invites (email → byName). Members only.
+- `users/{uid}`: that person's current shopId, pin hash, unitPref, lockMinutes. Only they can read it.
+- `shops/{shopId}`: shopName, items, itemIcons, setupDone, memberUids, members (uid → name, email), invites (email → byName). Members only. A person's shops are found with `memberUids array-contains uid`.
 - `shops/{shopId}/entries/{id}`: type `opening|in|out`, item, cat `22|21|deshi`, pieces, mg, price, at, byUid, byName. Members only.
 - `invites/{email}`: shopId, shopName, byName. Readable by that Gmail address. A non-member with an invite may add only themselves to that shop.
 

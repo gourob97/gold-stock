@@ -2,7 +2,7 @@
 import { test, before, after, beforeEach } from "node:test";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, collection, getDocs, arrayUnion, arrayRemove, deleteField, FieldPath } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, collection, getDocs, query, where, arrayUnion, arrayRemove, deleteField, FieldPath } from "firebase/firestore";
 
 let env;
 const A = { uid: "ua", email: "a@gmail.com" }, B = { uid: "ub", email: "b@gmail.com" }, C = { uid: "uc", email: "c@gmail.com" };
@@ -130,4 +130,13 @@ test("a removed member loses access", async () => {
   await assertSucceeds(updateDoc(doc(as(A), "shops/s1"), "memberUids", arrayRemove(B.uid), new FieldPath("members", B.uid), deleteField()));
   await assertFails(getDoc(doc(as(B), "shops/s1")));
   await assertFails(getDocs(collection(as(B), "shops/s1/entries")));
+});
+
+test("list the shops you belong to, and only yours", async () => {
+  await invite(B); await join(B);
+  await setDoc(doc(as(B), "shops/s2"), { ...shopData(), memberUids: [B.uid], members: { [B.uid]: { name: "B" } } });
+  const mine = await assertSucceeds(getDocs(query(collection(as(B), "shops"), where("memberUids", "array-contains", B.uid))));
+  if (mine.docs.map(d => d.id).sort().join() !== "s1,s2") throw new Error("expected s1,s2 got " + mine.docs.map(d => d.id));
+  await assertFails(getDocs(query(collection(as(C), "shops"), where("memberUids", "array-contains", B.uid))));
+  await assertFails(getDocs(collection(as(B), "shops")));
 });

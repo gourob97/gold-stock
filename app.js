@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, reauthenticateWithPopup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, doc, collection, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, writeBatch,
+  getFirestore, doc, collection, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, where, writeBatch,
   serverTimestamp, Timestamp, arrayUnion, arrayRemove, deleteField, FieldPath
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { toBn, cleanNum, num, partsToMg, gramsToMg, mgToParts, fmtVori, fmtGram, fmtWeight, fmtTaka } from "./weight.js";
@@ -9,7 +9,7 @@ import { CATS, CAT_BADGE, CAT_SHORT, CAT_NAME, TYPE_NAME, countUnit, buckets, bu
 import { fmtTime, fmtWeekday, dayLabel, dayKey, range, startOfDay, addDays } from "./dates.js";
 import { PIN_LEN, hashPin, verifyPin, afterTry, lockedFor } from "./pin.js";
 import { ICONS, ICON_KEYS, iconFor, FALLBACK_ICON, ICON_CREDITS } from "./icons.js";
-import { normEmail, memberList, inviteList, inviteError, pendingInvite, lastMember, personName } from "./members.js";
+import { normEmail, memberList, inviteList, inviteError, pendingInvite, lastMember, personName, sortShops, nextShop } from "./members.js";
 
 // ===== FIREBASE WEB CONFIG (Firebase console → Project settings → Your apps → Web) =====
 const firebaseConfig = {
@@ -43,7 +43,9 @@ const IC = {
   coins: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
   hash: '<path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/>', taka: '<path d="M8 4c2 0 3 1 3 3v10a3 3 0 0 0 6 0M5 10h10"/>',
   tray: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/>', filter: '<path d="M3 5h18M6 12h12M10 19h4"/>',
-  out: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11"/>'
+  out: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11"/>',
+  store: '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8M10 20v-5h4v5"/>',
+  caret: '<path d="M6 9l6 6 6-6"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'
 };
 const svg = (k, s = 24, w = 1.8) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
 const badge = (cat, sz = "") => `<span class="badge${sz === true ? " sm" : sz ? " " + sz : ""} c${cat}">${CAT_BADGE[cat]}</span>`;
@@ -62,6 +64,7 @@ let shop = null;        // shops/{shopId}: name, items, members, invites
 let shopGone = false;   // me.shopId is set but the shop can't be read (removed from it)
 let watchedShop = null; // the shopId the shop and entries listeners are on
 let shopUnsubs = [];
+let myShops = [];       // every shop this person is in: [{ id, shopName, memberUids, ... }]
 let invite = null;      // invites/{my email}, if any
 let inviteReady = false;
 let entries = [];       // shops/{shopId}/entries, newest first
@@ -79,7 +82,7 @@ let actions = {}, inputs = {};
 let stockTab = "all";
 const hist = { range: "month", from: "", to: "", type: "all", item: "", cat: "" };
 let histFilterOpen = false;
-let drafts = loadDrafts();
+let drafts = [];        // opening-stock list being typed, kept on the phone per shop
 
 const pref = () => me?.unitPref || "vori";
 const W = mg => fmtWeight(mg, pref());
@@ -211,9 +214,12 @@ function render() {
   if (locked) return pinScreen("unlock");
   const inShop = me.shopId && !shopGone;
   if (inShop && (!shop || !entriesReady)) return loading();
-  const inv = pendingInvite(invite, inShop ? me.shopId : null);
-  if (inv) return inviteScreen(inv);
-  if (!inShop) return newShopScreen();
+  if (!inShop) {
+    // Not in any shop: an invite takes the whole screen. Otherwise it's a banner in Settings.
+    const inv = pendingInvite(invite, null);
+    return inv ? inviteScreen(inv) : newShopScreen();
+  }
+  if (route().name === "newshop") return newShopScreen();
   if (!shop.setupDone && !entries.length) return setupScreen();
   const { name, arg } = route();
   const screens = { home: homeScreen, add: () => entryScreen("in"), sale: () => entryScreen("out"), stock: stockScreen, history: historyScreen, detail: () => detailScreen(arg), settings: settingsScreen };
@@ -226,7 +232,11 @@ function refresh() {
   if (["home", "stock", "history", "detail", "settings", "invite", "newshop"].includes(screen) || screen === "boot") render();
 }
 
-const appbar = (title, back = "#home") => `<div class="appbar">${back ? `<a class="icon-btn back" href="${back}" aria-label="পেছনে">${svg("back", 24, 2)}</a>` : ""}<h1${back ? "" : ' style="padding:6px 0"'}>${title}</h1></div>`;
+// Which shop you're in, on every screen. On the tab screens it opens the shop list.
+const shopTag = (tap = false) => shop ? (tap
+  ? `<button type="button" class="shop-tag tap" data-act="switchShop" aria-label="দোকান: ${esc(shop.shopName)} — বদলাতে চাপুন">${svg("store", 15, 1.8)}<span>${esc(shop.shopName)}</span>${svg("caret", 14, 2)}</button>`
+  : `<span class="shop-tag">${svg("store", 15, 1.8)}<span>${esc(shop.shopName)}</span></span>`) : "";
+const appbar = (title, back = "#home", tap = !back) => `<div class="appbar">${back ? `<a class="icon-btn back" href="${back}" aria-label="পেছনে">${svg("back", 24, 2)}</a>` : ""}<h1${back ? "" : ' style="padding:6px 0"'}>${title}</h1>${shopTag(tap)}</div>`;
 
 // ===== Login =====
 function loginScreen() {
@@ -359,17 +369,19 @@ async function forgotPin() {
 // ===== No shop yet: start one, or wait for a partner's invite =====
 function newShopScreen() {
   // Pre-fill from the name an older version kept on the user doc
-  const keep = $("shopIn")?.value ?? me.shopName ?? "";
+  const another = !!(me.shopId && !shopGone && shop);
+  const keep = $("shopIn")?.value ?? (another ? "" : me.shopName ?? "");
   show("newshop", `<section class="screen center login">
+    ${another ? `<a class="icon-btn back" href="#home" aria-label="পেছনে" style="position:absolute;top:14px;left:12px">${svg("back", 24, 2)}</a>` : ""}
     <div class="brandmark" aria-hidden="true">স</div>
     ${shopGone ? `<p class="warn">আপনাকে আগের দোকান থেকে সরানো হয়েছে।</p>` : ""}
     <h1>নতুন দোকান</h1>
     <p>অ্যাপের উপরে এই নাম দেখাবে। পরে সেটিংস থেকে বদলাতে পারবেন।</p>
     <input class="field left" id="shopIn" maxlength="40" placeholder="যেমন: মা জুয়েলার্স" style="max-width:320px" autocomplete="off" value="${esc(keep)}">
     <button type="button" class="btn primary needs-net" data-act="saveShop">পরের ধাপ</button>
-    <div class="info tint" style="max-width:320px;width:100%;text-align:left;flex-direction:column;align-items:flex-start;gap:6px;margin-top:12px"><b style="text-align:left">অংশীদারের দোকানে যোগ দেবেন?</b>
+    ${another ? `<p class="muted-sm" style="max-width:320px">“${esc(shop.shopName)}” থেকেও বের হবেন না — দুটো দোকানই থাকবে, উপরের নাম চেপে বদলাতে পারবেন।</p>` : `<div class="info tint" style="max-width:320px;width:100%;text-align:left;flex-direction:column;align-items:flex-start;gap:6px;margin-top:12px"><b style="text-align:left">অংশীদারের দোকানে যোগ দেবেন?</b>
       <span>দোকান না খুলে, অংশীদারকে সেটিংস → মালিক থেকে এই Gmail-এ আমন্ত্রণ পাঠাতে বলুন:</span><b style="text-align:left;word-break:break-all">${esc(myEmail())}</b>
-      <span class="muted-sm">আমন্ত্রণ এলে এখানে নিজে থেকেই দেখাবে।</span></div>
+      <span class="muted-sm">আমন্ত্রণ এলে এখানে নিজে থেকেই দেখাবে।</span></div>`}
   </section>`);
   actions.saveShop = async btn => {
     const v = $("shopIn").value.trim();
@@ -386,50 +398,74 @@ function newShopScreen() {
         });
         b.update(userDoc(), { shopId: ref.id });
         await withTimeout(b.commit(), SAVE_TIMEOUT);
+        if (another) { toast(`“${v}” খোলা হয়েছে`); go("#home"); }
       } catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); }
     });
   };
 }
 
 // ===== A partner invited this Gmail address =====
+// Full screen only for someone with no shop yet; otherwise the same choice is a banner in Settings.
+const inviteText = inv => `${inv.byName ? `<b>${esc(inv.byName)}</b> আপনাকে` : "আপনাকে"} <b>${esc(inv.shopName || "একটি দোকান")}</b>-এ যোগ দিতে বলেছেন।`;
 function inviteScreen(inv) {
-  const leaving = me.shopId && !shopGone && shop;
-  const alone = leaving && lastMember(shop, user.uid);
   show("invite", `<section class="screen center login">
     <div class="brandmark" aria-hidden="true">স</div>
     <h1>দোকানে যোগ দিন</h1>
-    <p>${inv.byName ? `<b>${esc(inv.byName)}</b> আপনাকে` : "আপনাকে"} <b>${esc(inv.shopName || "একটি দোকান")}</b>-এ যোগ দিতে বলেছেন। যোগ দিলে একই স্টক আর হিসাব দেখবেন ও লিখবেন।</p>
-    ${leaving ? `<p class="warn">যোগ দিলে আপনি “${esc(shop.shopName)}” থেকে বের হয়ে যাবেন।${alone && entries.length ? " সেখানে আর কেউ নেই, তাই ওই দোকানের হিসাব আর কেউ দেখতে পাবে না।" : ""}</p>` : ""}
+    <p>${inviteText(inv)} যোগ দিলে একই স্টক আর হিসাব দেখবেন ও লিখবেন।</p>
     <button type="button" class="btn primary needs-net" data-act="join">যোগ দিন</button>
     <button type="button" class="btn ghost sm needs-net" data-act="decline">না, থাক</button>
   </section>`);
-  actions.join = btn => busy(btn, async () => {
-    if (!needNet()) return;
+  actions.join = btn => joinInvite(btn, inv);
+  actions.decline = btn => declineInvite(btn, inv);
+}
+
+// Join and open that shop. Any other shops you're in stay.
+const joinInvite = (btn, inv) => busy(btn, async () => {
+  if (!needNet()) return;
+  const em = myEmail();
+  try {
+    const b = writeBatch(db);
+    b.update(shopDoc(inv.shopId), "memberUids", arrayUnion(user.uid), new FieldPath("members", user.uid), { name: myName(), email: em }, new FieldPath("invites", em), deleteField());
+    b.update(userDoc(), { shopId: inv.shopId });
+    b.delete(inviteDoc(em));
+    await withTimeout(b.commit(), SAVE_TIMEOUT);
+    // Re-joining the shop you were removed from: shopId doesn't change, but the refused listeners have stopped
+    if (watchedShop === inv.shopId) { stopShop(); watchShop(inv.shopId); }
+    toast(`“${inv.shopName || "দোকান"}”-এ যোগ দিয়েছেন`);
+    go("#home");
+  } catch (e) { toast("যোগ দেওয়া যায়নি — আমন্ত্রণ হয়তো বাতিল হয়েছে", true); }
+});
+
+async function declineInvite(btn, inv) {
+  const ok = await confirmSheet({ title: "আমন্ত্রণ বাদ দেবেন?", body: "পরে যোগ দিতে চাইলে আবার আমন্ত্রণ পাঠাতে বলতে হবে।", ok: "বাদ দিন", danger: true });
+  if (!ok || !needNet()) return;
+  await busy(btn, async () => {
     const em = myEmail();
-    try {
-      const b = writeBatch(db);
-      b.update(shopDoc(inv.shopId), "memberUids", arrayUnion(user.uid), new FieldPath("members", user.uid), { name: myName(), email: em }, new FieldPath("invites", em), deleteField());
-      if (leaving) b.update(shopDoc(me.shopId), "memberUids", arrayRemove(user.uid), new FieldPath("members", user.uid), deleteField());
-      b.update(userDoc(), { shopId: inv.shopId });
-      b.delete(inviteDoc(em));
-      await withTimeout(b.commit(), SAVE_TIMEOUT);
-      // Re-joining the shop you were removed from: shopId doesn't change, but the refused listeners have stopped
-      if (watchedShop === inv.shopId) { stopShop(); watchShop(inv.shopId); }
-      toast("যোগ দিয়েছেন");
-      go("#home");
-    } catch (e) { toast("যোগ দেওয়া যায়নি — আমন্ত্রণ হয়তো বাতিল হয়েছে", true); }
+    // Clear it from the shop's pending list first; the rules allow that only while the invite exists
+    try { await withTimeout(updateDoc(shopDoc(inv.shopId), new FieldPath("invites", em), deleteField()), SAVE_TIMEOUT); } catch (e) {}
+    try { await withTimeout(deleteDoc(inviteDoc(em)), SAVE_TIMEOUT); }
+    catch (e) { toast("হয়নি — আবার চেষ্টা করুন", true); }
   });
-  actions.decline = async btn => {
-    const ok = await confirmSheet({ title: "আমন্ত্রণ বাদ দেবেন?", body: "পরে যোগ দিতে চাইলে আবার আমন্ত্রণ পাঠাতে বলতে হবে।", ok: "বাদ দিন", danger: true });
-    if (!ok || !needNet()) return;
-    await busy(btn, async () => {
-      const em = myEmail();
-      // Clear it from the shop's pending list first; the rules allow that only while the invite exists
-      try { await withTimeout(updateDoc(shopDoc(inv.shopId), new FieldPath("invites", em), deleteField()), SAVE_TIMEOUT); } catch (e) {}
-      try { await withTimeout(deleteDoc(inviteDoc(em)), SAVE_TIMEOUT); }
-      catch (e) { toast("হয়নি — আবার চেষ্টা করুন", true); }
-    });
-  };
+}
+
+// ===== Shop list: switch, or start another =====
+async function shopSwitcher() {
+  const list = sortShops(myShops);
+  const count = sh => (sh.memberUids || []).length;
+  const v = await sheet(`<h2>আপনার দোকান</h2>
+    <div class="shop-list">${list.map(sh => `<button type="button" class="set-row tap" data-v="s:${esc(sh.id)}" aria-pressed="${sh.id === me.shopId}">
+      <span class="ibox" style="width:40px;height:40px;color:var(--gt)">${svg("store", 22, 1.8)}</span>
+      <span style="flex:1;min-width:0;text-align:left"><span style="display:block;font-weight:600">${esc(sh.shopName || "—")}</span><span class="muted-sm">${toBn(count(sh))} জন মালিক</span></span>
+      ${sh.id === me.shopId ? `<span class="shop-ck">${svg("check", 20, 2.4)}</span>` : ""}</button>`).join("")}</div>
+    <button type="button" class="btn outline sm" style="margin-top:6px;border-style:dashed" data-v="new">+ নতুন দোকান</button>
+    <button type="button" class="btn ghost sm" data-v="no">বন্ধ করুন</button>`);
+  if (!v) return;
+  if (v === "new") return go("#newshop");
+  const id = v.slice(2);
+  if (id === me.shopId || !needNet()) return;
+  const name = myShops.find(x => x.id === id)?.shopName || "";
+  try { await withTimeout(updateDoc(userDoc(), { shopId: id }), SAVE_TIMEOUT); toast(`“${name}” খোলা হয়েছে`); go("#home"); }
+  catch (e) { toast("বদলানো যায়নি — আবার চেষ্টা করুন", true); }
 }
 
 // ===== Item name + icon sheet =====
@@ -739,8 +775,9 @@ function entryScreen(type) {
 }
 
 // ===== Opening stock (first run) =====
-function loadDrafts() { try { return JSON.parse(localStorage.getItem("setupDrafts")) || []; } catch (e) { return []; } }
-function saveDrafts() { try { localStorage.setItem("setupDrafts", JSON.stringify(drafts)); } catch (e) {} }
+// Per shop, so a half-typed opening stock can't end up in another shop
+function loadDrafts(id) { try { return JSON.parse(localStorage.getItem("setupDrafts:" + id)) || []; } catch (e) { return []; } }
+function saveDrafts() { if (!watchedShop) return; try { localStorage.setItem("setupDrafts:" + watchedShop, JSON.stringify(drafts)); } catch (e) {} }
 
 function setupScreen() {
   const f = makeForm("opening");
@@ -751,7 +788,7 @@ function setupScreen() {
   show("setup", `<section class="screen">
     <div style="margin:0 20px;padding:20px 0 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px">
       <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:13px;color:var(--gt);font-weight:600;letter-spacing:0.5px">প্রথমবার · একবারই</div><button type="button" class="linkbtn" style="color:var(--sub);font-weight:400" data-act="skip">পরে করব</button></div>
-      <h1 style="margin:0;font-size:26px">শুরুর স্টক</h1>
+      <h1 style="margin:0;font-size:26px">শুরুর স্টক</h1>${shopTag()}
       <p style="margin:0;font-size:15px;color:var(--sub);line-height:1.5">দোকানে এখন যা আছে, একরকম জিনিস একসাথে লিখুন।</p>
     </div>
     ${f.html.replace('<div class="info err" id="fErr" role="alert" hidden></div>', '<div class="info err" id="fErr" role="alert" hidden></div><button type="button" class="btn outline sm" data-act="addDraft">+ তালিকায় যোগ করুন</button>')}
@@ -814,6 +851,7 @@ function tabbar(active) {
   </nav>`;
 }
 function bindTabbar() {
+  actions.switchShop = shopSwitcher;
   actions.plus = async () => {
     const v = await sheet(`<h2>কী করবেন?</h2>
       <div class="row2">
@@ -852,7 +890,7 @@ function homeScreen() {
   if (saved) setTimeout(() => { if (screen === "home") homeScreen(); }, UNDO_MS - (Date.now() - lastSaved.at) + 50);
   show("home", `<section class="screen with-tabs">
     <div class="home-top">
-      <div><h1 class="shop">${esc(shop.shopName)}</h1>
+      <div style="min-width:0"><h1 class="shop"><button type="button" class="shop-btn" data-act="switchShop" aria-label="দোকান: ${esc(shop.shopName)} — বদলাতে চাপুন"><span class="shop-nm">${esc(shop.shopName)}</span>${svg("caret", 20, 2.2)}</button></h1>
         <div class="status">${online ? `<span class="dot"></span>অনলাইন${lastSync ? ` · শেষ আপডেট ${fmtTime(lastSync)}` : ""}` : `<span class="dot off"></span>অফলাইন`}</div></div>
     </div>
     <a class="stock-strip" href="#stock" aria-label="স্টক দেখুন">
@@ -929,7 +967,7 @@ function historyScreen() {
   const row = entryRow;
   const nFilters = (hist.item ? 1 : 0) + (hist.cat ? 1 : 0);
   show("history", `<section class="screen with-tabs">
-    <div class="hist-top"><h1>হিসাব</h1>
+    <div class="hist-top"><div style="display:flex;align-items:center;gap:8px;min-width:0"><h1>হিসাব</h1>${shopTag(true)}</div>
       <button type="button" class="filter-btn${nFilters ? " on" : ""}" data-act="hFilter" aria-expanded="${histFilterOpen}">${svg("filter", 16, 2)}ফিল্টার${nFilters ? ` (${toBn(nFilters)})` : ""}</button></div>
     <div class="pills" role="group" aria-label="সময়">${ranges.map(([k, l]) => `<button type="button" class="pill" data-act="hRange" data-v="${k}" aria-pressed="${k === hist.range}">${l}</button>`).join("")}</div>
     ${hist.range === "custom" ? `<div class="dates"><label>থেকে<input type="date" data-in="hFrom" value="${esc(hist.from)}"></label><label>পর্যন্ত<input type="date" data-in="hTo" value="${esc(hist.to)}"></label></div>` : ""}
@@ -993,8 +1031,12 @@ function detailScreen(id) {
 // ===== Settings =====
 function settingsScreen() {
   const seg = (act, opts, on) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === on}">${l}</button>`).join("")}</div>`;
+  const inv = pendingInvite(invite, me.shopId);
   show("settings", `<section class="screen with-tabs">${appbar("সেটিংস", null)}
+    ${inv ? `<div class="invite-banner" role="status"><div style="display:flex;gap:10px;align-items:flex-start"><span class="ib-ic">${svg("mail", 20, 1.8)}</span><div><div style="font-weight:600">নতুন আমন্ত্রণ</div><div class="sub" style="font-size:14px;line-height:1.5">${inviteText(inv)} যোগ দিলেও “${esc(shop.shopName)}” থাকবে।</div></div></div>
+      <div class="row2"><button type="button" class="btn primary sm needs-net" data-act="join">যোগ দিন</button><button type="button" class="btn ghost sm needs-net" data-act="decline">না, থাক</button></div></div>` : ""}
     <div class="set-sec"><div class="set-h">দোকান</div>
+      <button type="button" class="set-row tap" data-act="switchShop"><span>দোকান বদলান</span><span class="sub" style="display:flex;align-items:center;gap:4px">${toBn(myShops.length)}টি দোকান${svg("chev", 18, 1.8)}</span></button>
       <button type="button" class="set-row tap" data-act="shop"><span>দোকানের নাম</span><span class="sub" style="display:flex;align-items:center;gap:4px">${esc(shop.shopName)}${svg("chev", 18, 1.8)}</span></button></div>
     <div class="set-sec"><div class="set-h">মালিক</div>
       ${memberList(shop, user.uid).map(m => `<div class="set-row"><span style="flex:1;min-width:0"><span style="display:block">${esc(m.name) || "—"}${m.me ? ` <span class="muted-sm">(আপনি)</span>` : ""}</span><span class="muted-sm" style="display:block;word-break:break-all">${esc(m.email)}</span></span>
@@ -1017,6 +1059,7 @@ function settingsScreen() {
     <div class="credits">${ICON_CREDITS}</div>
   </section>${tabbar("settings")}`);
   bindTabbar();
+  if (inv) { actions.join = btn => joinInvite(btn, inv); actions.decline = btn => declineInvite(btn, inv); }
   // Shop settings (shared by all owners) go to the shop; unit and lock are each person's own
   const write = async (ref, args, okMsg) => {
     if (!needNet()) return false;
@@ -1062,6 +1105,7 @@ function settingsScreen() {
   };
   actions.leave = async () => {
     const alone = lastMember(shop, user.uid);
+    const next = nextShop(myShops, me.shopId);
     const ok = await confirmSheet({
       title: "দোকান ছেড়ে দেবেন?", danger: true, ok: "ছেড়ে দিন",
       body: alone ? "আপনি এই দোকানের একমাত্র মালিক। ছেড়ে দিলে এই দোকানের স্টক আর হিসাব আর কেউ দেখতে পাবে না।" : "এই দোকানের স্টক আর হিসাব আর দেখতে পারবেন না। আবার যোগ দিতে অন্য মালিককে আমন্ত্রণ পাঠাতে বলতে হবে।"
@@ -1069,9 +1113,10 @@ function settingsScreen() {
     if (!ok || !needNet()) return;
     try {
       const b = writeBatch(db);
-      b.update(userDoc(), { shopId: deleteField() });
+      b.update(userDoc(), { shopId: next ? next.id : deleteField() });
       b.update(shopDoc(), "memberUids", arrayRemove(user.uid), new FieldPath("members", user.uid), deleteField());
       await withTimeout(b.commit(), SAVE_TIMEOUT);
+      if (next) toast(`“${next.shopName}” খোলা হয়েছে`);
       location.hash = "";
     } catch (e) { toast("হয়নি — আবার চেষ্টা করুন", true); }
   };
@@ -1116,13 +1161,15 @@ function stopShop() {
   shopUnsubs.forEach(u => u());
   shopUnsubs = [];
   watchedShop = null; shop = null; shopGone = false; entries = []; entriesReady = false; lastSaved = null;
+  drafts = [];
+  hist.item = ""; // that item may not exist in the next shop
 }
 
 function stopData() {
   unsubs.forEach(u => u());
   unsubs = [];
   stopShop();
-  me = null; invite = null; inviteReady = false; lastSync = null;
+  me = null; myShops = []; invite = null; inviteReady = false; lastSync = null;
 }
 
 // The shop doc and its entries, for whichever shop users/{uid}.shopId names
@@ -1131,11 +1178,19 @@ function watchShop(id) {
   stopShop();
   watchedShop = id;
   if (!id) return;
-  // Removed from the shop (or it's gone): reads are refused from then on
+  drafts = loadDrafts(id);
+  // Removed from the shop (or it's gone): reads are refused from then on.
+  // Open another of your shops if you have one; otherwise the new-shop screen says what happened.
   const gone = e => {
-    if (watchedShop !== id) return;
+    if (watchedShop !== id || shopGone) return;
     if (e && e.code !== "permission-denied") return loadFail();
+    const name = shop?.shopName || myShops.find(x => x.id === id)?.shopName || "";
     shopGone = true; shop = null; entries = []; entriesReady = false;
+    const next = nextShop(myShops, id);
+    if (next) {
+      toast(`আপনাকে “${name}” থেকে সরানো হয়েছে — “${next.shopName}” খোলা হলো`, true);
+      updateDoc(userDoc(), { shopId: next.id }).catch(() => {});
+    }
     render();
   };
   shopUnsubs.push(onSnapshot(shopDoc(id), snap => {
@@ -1175,6 +1230,12 @@ function startData() {
     if (switched) watchShop(me.shopId || null);
     if (first || switched || screen === "boot") render(); else refresh();
   }, loadFail));
+
+  // Every shop this person is in, for the shop list
+  unsubs.push(onSnapshot(query(collection(db, "shops"), where("memberUids", "array-contains", user.uid)), snap => {
+    myShops = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    refresh();
+  }, () => { myShops = []; }));
 
   // An invite for this Gmail address shows up live, whether or not this person is in a shop yet
   const em = myEmail();
