@@ -1,0 +1,23 @@
+rules_version = '2';
+// Each signed-in Google account can only see and change its own data.
+// To allow only the shop owner, add: && request.auth.token.email == "OWNER@gmail.com" to isOwner().
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) { return request.auth != null && request.auth.uid == uid; }
+
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+
+      match /entries/{entryId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.type in ["opening", "in", "out"]
+          && request.resource.data.cat in ["22", "21", "deshi"]
+          && request.resource.data.item is string && request.resource.data.item.size() > 0 && request.resource.data.item.size() <= 40
+          && request.resource.data.pieces is int && request.resource.data.pieces >= 1
+          && request.resource.data.mg is int && request.resource.data.mg > 0
+          && (request.resource.data.type != "out" || (request.resource.data.price is number && request.resource.data.price > 0));
+      }
+    }
+  }
+}

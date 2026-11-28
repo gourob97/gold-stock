@@ -1,0 +1,828 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, reauthenticateWithPopup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore, doc, collection, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, writeBatch,
+  serverTimestamp, Timestamp, arrayUnion, arrayRemove
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { toBn, cleanNum, num, partsToMg, gramsToMg, mgToParts, fmtVori, fmtGram, fmtWeight, fmtTaka } from "./weight.js";
+import { CATS, CAT_BADGE, CAT_SHORT, CAT_NAME, TYPE_NAME, buckets, bucket, catTotals, checkSale, checkAdd, deleteEffect, summarize, filterEntries } from "./stock.js";
+import { fmtTime, fmtWeekday, dayLabel, dayKey, range, startOfDay, addDays } from "./dates.js";
+import { PIN_LEN, hashPin, verifyPin, afterTry, lockedFor } from "./pin.js";
+
+// ===== FIREBASE WEB CONFIG (Firebase console → Project settings → Your apps → Web) =====
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  projectId: "YOUR_PROJECT",
+  appId: "YOUR_APP_ID"
+};
+// ======================================================================================
+
+const DEFAULT_ITEMS = ["চুড়ি", "আংটি", "চেইন", "কানের দুল", "নেকলেস"];
+const LOCK_CHOICES = [1, 5, 15];
+const SAVE_TIMEOUT = 15000;
+
+const $ = id => document.getElementById(id);
+const app = $("app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const IC = {
+  plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
+  cart: '<path d="M6 6h15l-1.5 9h-12z"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M6 6L5 3H2"/>',
+  clock: '<path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/>', chev: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 18l-6-6 6-6"/>',
+  check: '<path d="M5 12l5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', del: '<path d="M10 5a2 2 0 0 0-1.34.52l-6.33 5.74a1 1 0 0 0 0 1.48l6.33 5.74A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6"/><path d="m18 9-6 6"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  out: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11"/>'
+};
+const svg = (k, s = 24, w = 1.8) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
+const badge = (cat, sm = false) => `<span class="badge${sm ? " sm" : ""} c${cat}">${CAT_BADGE[cat]}</span>`;
+
+// ===== State =====
+let auth, db, provider;
+let user;               // undefined while Firebase is starting, then null or the signed-in user
+let profile = null;     // users/{uid}
+let entries = [];       // users/{uid}/entries, newest first
+let entriesReady = false;
+let lastSync = null;
+let unsubs = [];
+let locked = true;
+let pinFlow = null;     // PIN screen state
+let lastSaved = null;   // { id, text } for the home "সেভ হয়েছে · বাতিল" line
+let online = navigator.onLine;
+let lastActive = Date.now(), hiddenAt = null;
+let screen = null;      // name of the screen on show
+let form = null;        // the entry form on show, if any
+let actions = {}, inputs = {};
+let stockTab = "all";
+const hist = { range: "month", from: "", to: "", type: "all", item: "", cat: "" };
+let drafts = loadDrafts();
+
+const pref = () => profile?.unitPref || "vori";
+const W = mg => fmtWeight(mg, pref());
+const items = () => profile?.items?.length ? profile.items : DEFAULT_ITEMS;
+const userDoc = () => doc(db, "users", user.uid);
+const entriesCol = () => collection(db, "users", user.uid, "entries");
+const lockMs = () => (profile?.lockMinutes || 5) * 60000;
+
+// ===== Small UI helpers =====
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast" + (err ? " err" : "");
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, err ? 4500 : 2500);
+}
+
+// A bottom sheet. Buttons with data-v resolve with that value; Esc or the backdrop resolves null.
+function sheet(html, read = null) {
+  const dlg = $("dlg"), body = $("dlgBody");
+  body.innerHTML = html;
+  return new Promise(resolve => {
+    const done = v => { dlg.close(); body.onclick = null; dlg.oncancel = null; dlg.onclick = null; resolve(v); };
+    body.onclick = e => {
+      const b = e.target.closest("[data-v]");
+      if (!b) return;
+      const v = b.dataset.v;
+      done(v === "ok" && read ? read(body) : v === "ok" ? true : null);
+    };
+    dlg.oncancel = e => { e.preventDefault(); done(null); };
+    dlg.onclick = e => { if (e.target === dlg) done(null); };
+    dlg.showModal();
+    body.querySelector("input")?.focus();
+  });
+}
+const confirmSheet = ({ title, body = "", extra = "", ok, danger = false, cancel = "না, থাক" }) => sheet(`
+  <h2>${title}</h2>${body ? `<p>${body}</p>` : ""}${extra}
+  <button type="button" class="btn ${danger ? "danger" : "primary"}" data-v="ok">${ok}</button>
+  <button type="button" class="btn ghost sm" data-v="no">${cancel}</button>`);
+const promptSheet = ({ title, label, value = "", ok = "সেভ করুন" }) => sheet(`
+  <h2>${title}</h2>
+  <label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">${label}<input class="field left" id="dlgInput" value="${esc(value)}" maxlength="40" autocomplete="off"></label>
+  <button type="button" class="btn primary" data-v="ok">${ok}</button>
+  <button type="button" class="btn ghost sm" data-v="no">বাতিল</button>`, b => b.querySelector("#dlgInput").value.trim() || null);
+const alertSheet = (title, body) => sheet(`<h2>${title}</h2><p>${body}</p><button type="button" class="btn primary" data-v="no">ঠিক আছে</button>`);
+
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+
+async function busy(btn, fn) {
+  if (btn.disabled) return;
+  const label = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = "সেভ হচ্ছে…";
+  try { return await fn(); }
+  finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = label; } }
+}
+
+function needNet() {
+  if (online) return true;
+  toast("ইন্টারনেট নেই — সংযোগ ফিরলে আবার চেষ্টা করুন", true);
+  return false;
+}
+
+// ===== Theme =====
+const themePref = () => { try { const v = localStorage.getItem("theme"); return v === "light" || v === "dark" ? v : "auto"; } catch (e) { return "auto"; } };
+const darkMq = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const p = themePref();
+  const th = p === "auto" ? (darkMq.matches ? "dark" : "light") : p;
+  document.documentElement.dataset.theme = th;
+  document.querySelector('meta[name="theme-color"]').content = th === "dark" ? "#0F0E0D" : "#FAF7F0";
+}
+function setTheme(p) {
+  try { if (p === "auto") localStorage.removeItem("theme"); else localStorage.setItem("theme", p); } catch (e) {}
+  applyTheme();
+}
+darkMq.addEventListener("change", applyTheme);
+applyTheme();
+
+// ===== Delegated events: each screen fills `actions` (click) and `inputs` (input/change) =====
+app.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (el && actions[el.dataset.act]) actions[el.dataset.act](el, e);
+});
+const onField = e => {
+  const el = e.target.closest("[data-in]");
+  if (el && inputs[el.dataset.in]) inputs[el.dataset.in](el, e);
+};
+app.addEventListener("input", onField);
+app.addEventListener("change", onField);
+
+// ===== Routing =====
+const route = () => { const [name = "home", arg = ""] = location.hash.slice(1).split("/"); return { name: name || "home", arg: decodeURIComponent(arg) }; };
+const go = h => { if (location.hash === h) render(); else location.hash = h; };
+window.addEventListener("hashchange", () => render());
+
+function show(name, html) {
+  screen = name;
+  actions = {}; inputs = {}; form = null;
+  app.innerHTML = html;
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  if (!auth) return;
+  if (user === undefined) return show("boot", `<section class="screen center"><div class="spinner" aria-hidden="true"></div><div class="sub">লোড হচ্ছে…</div></section>`);
+  if (!user) return loginScreen();
+  if (!profile || !entriesReady) return show("boot", `<section class="screen center"><div class="spinner" aria-hidden="true"></div><div class="sub">ডেটা আনা হচ্ছে…</div></section>`);
+  if (!profile.pin) return pinScreen("set");
+  if (locked) return pinScreen("unlock");
+  if (!profile.shopName) return shopNameScreen();
+  if (!profile.setupDone && !entries.length) return setupScreen();
+  const { name, arg } = route();
+  const screens = { home: homeScreen, add: () => entryScreen("in"), sale: () => entryScreen("out"), stock: stockScreen, history: historyScreen, detail: () => detailScreen(arg), settings: settingsScreen };
+  (screens[name] || homeScreen)();
+}
+
+// New data arrived: forms keep what was typed and only refresh their stock lines; other screens redraw.
+function refresh() {
+  if (form) return form.update();
+  if (["home", "stock", "history", "detail", "settings"].includes(screen) || screen === "boot") render();
+}
+
+const appbar = (title, back = "#home") => `<div class="appbar"><a class="icon-btn back" href="${back}" aria-label="পেছনে">${svg("back", 24, 2)}</a><h1>${title}</h1></div>`;
+
+// ===== Login =====
+function loginScreen() {
+  const inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|; wv\)/.test(navigator.userAgent);
+  show("login", `<section class="screen center login">
+    <div class="brandmark" aria-hidden="true">স</div>
+    <h1>সোনার স্টক</h1>
+    <p>দোকানের মালিকের Google অ্যাকাউন্ট দিয়ে লগইন করুন।</p>
+    ${inApp ? `<p class="warn">Facebook বা Messenger-এর ভেতর থেকে লগইন হবে না। লিংকটা Chrome-এ খুলুন।</p>` : ""}
+    <button type="button" class="btn primary" data-act="login">Google দিয়ে লগইন</button>
+  </section>`);
+  actions.login = async () => {
+    try { await signInWithPopup(auth, provider); }
+    catch (e) { if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") toast("লগইন হয়নি — আবার চেষ্টা করুন", true); }
+  };
+}
+
+// ===== PIN =====
+const loadTries = () => { try { return JSON.parse(localStorage.getItem("pinTries")) || {}; } catch (e) { return {}; } };
+const saveTries = s => { try { localStorage.setItem("pinTries", JSON.stringify(s)); } catch (e) {} };
+
+function lock() {
+  if (locked || !profile?.pin) return;
+  locked = true;
+  render();
+}
+
+// mode: "set" (new PIN), "unlock", "change" (check current, then set a new one)
+function pinScreen(mode) {
+  if (!pinFlow || pinFlow.mode !== mode || screen !== "pin") pinFlow = { mode, step: mode === "set" ? "new" : "check", buf: "", first: "", msg: "", err: false };
+  const f = pinFlow;
+  const title = { check: mode === "change" ? "বর্তমান PIN দিন" : "PIN দিন", new: "নতুন PIN দিন", again: "PIN আবার দিন" }[f.step];
+  const hint = f.msg || (f.step === "new" ? `${toBn(PIN_LEN)} সংখ্যার PIN — অ্যাপ খুলতে লাগবে` : f.step === "again" ? "মিলিয়ে দেখতে আরেকবার" : "");
+  const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-act="key" data-k="${n}">${toBn(n)}</button>`).join("")
+    + `<button type="button" class="blank" tabindex="-1" aria-hidden="true"></button><button type="button" data-act="key" data-k="0">০</button><button type="button" class="bare" data-act="key" data-k="del" aria-label="মুছুন">${svg("del", 26, 1.8)}</button>`;
+  show("pin", `<section class="screen center">
+    <div class="brandmark" aria-hidden="true">স</div>
+    <h1 style="margin:0;font-size:24px">${title}</h1>
+    <div class="pin-dots" id="dots" aria-label="${toBn(f.buf.length)} সংখ্যা দেওয়া হয়েছে">${Array.from({ length: PIN_LEN }, (_, i) => `<span class="${i < f.buf.length ? "on" : ""}"></span>`).join("")}</div>
+    <div class="pin-msg${f.err ? " err" : ""}" id="pinMsg" role="status">${esc(hint)}</div>
+    <div class="keypad">${keys}</div>
+    ${mode === "unlock" ? `<button type="button" class="linkbtn" data-act="forgot">PIN ভুলে গেছেন?</button>` : ""}
+    ${mode === "change" ? `<button type="button" class="linkbtn" data-act="cancelPin">বাতিল</button>` : ""}
+  </section>`);
+  actions.key = el => pinKey(el.dataset.k);
+  actions.forgot = forgotPin;
+  actions.cancelPin = () => { pinFlow = null; settingsScreen(); };
+  if (mode === "unlock") showLockWait();
+}
+
+function showLockWait() {
+  const wait = lockedFor(loadTries(), Date.now());
+  if (!wait) return;
+  const m = Math.ceil(wait / 60000);
+  const msg = $("pinMsg");
+  if (msg) { msg.textContent = `অনেকবার ভুল হয়েছে — ${toBn(m)} মিনিট পরে চেষ্টা করুন`; msg.className = "pin-msg err"; }
+}
+
+let pinBusy = false;
+async function pinKey(k) {
+  const f = pinFlow;
+  if (!f || pinBusy) return;
+  if (f.mode === "unlock" && lockedFor(loadTries(), Date.now())) return showLockWait();
+  if (k === "del") f.buf = f.buf.slice(0, -1);
+  else if (f.buf.length < PIN_LEN) f.buf += k;
+  f.msg = ""; f.err = false;
+  if (f.buf.length < PIN_LEN) return pinScreen(f.mode);
+  pinScreen(f.mode);
+  pinBusy = true;
+  try { await pinComplete(f); } finally { pinBusy = false; }
+}
+
+async function pinComplete(f) {
+  const pin = f.buf;
+  f.buf = "";
+  if (f.step === "check") {
+    const ok = await verifyPin(pin, profile.pin);
+    if (f.mode === "unlock") {
+      const st = afterTry(loadTries(), ok, Date.now());
+      saveTries(st);
+      if (ok) { locked = false; pinFlow = null; lastActive = Date.now(); return render(); }
+      f.msg = st.until ? "" : "ভুল PIN"; f.err = true;
+      pinScreen(f.mode); shake();
+      return;
+    }
+    if (!ok) { f.msg = "ভুল PIN"; f.err = true; pinScreen(f.mode); return shake(); }
+    f.step = "new";
+    return pinScreen(f.mode);
+  }
+  if (f.step === "new") { f.first = pin; f.step = "again"; return pinScreen(f.mode); }
+  if (pin !== f.first) { f.step = "new"; f.first = ""; f.msg = "মেলেনি — আবার নতুন PIN দিন"; f.err = true; pinScreen(f.mode); return shake(); }
+  if (!needNet()) { f.step = "new"; return pinScreen(f.mode); }
+  try {
+    const pinData = await hashPin(pin);
+    await withTimeout(updateDoc(userDoc(), { pin: pinData }), SAVE_TIMEOUT);
+    profile.pin = pinData;
+    saveTries({});
+    const changed = f.mode === "change";
+    locked = false; pinFlow = null; lastActive = Date.now();
+    toast(changed ? "PIN বদলানো হয়েছে" : "PIN সেট হয়েছে");
+    if (changed) go("#settings"); else render();
+  } catch (e) {
+    f.step = "new"; f.msg = "সেভ হয়নি — আবার চেষ্টা করুন"; f.err = true; pinScreen(f.mode);
+  }
+}
+const shake = () => { const d = $("dots"); if (d) { d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake"); } };
+
+async function forgotPin() {
+  const ok = await confirmSheet({ title: "PIN ভুলে গেছেন?", body: "আবার Google দিয়ে লগইন করে নতুন PIN দিতে পারবেন।", ok: "Google দিয়ে যাচাই" });
+  if (!ok) return;
+  try {
+    await reauthenticateWithPopup(user, provider);
+    saveTries({});
+    // Still locked; the "set" flow unlocks once the new PIN is saved.
+    pinFlow = null;
+    pinScreen("set");
+  } catch (e) { toast("যাচাই হয়নি", true); }
+}
+
+// ===== Shop name (first run) =====
+function shopNameScreen() {
+  show("shopname", `<section class="screen center login">
+    <div class="brandmark" aria-hidden="true">স</div>
+    <h1>দোকানের নাম</h1>
+    <p>অ্যাপের উপরে এই নাম দেখাবে। পরে সেটিংস থেকে বদলাতে পারবেন।</p>
+    <input class="field left" id="shopIn" maxlength="40" placeholder="যেমন: মা জুয়েলার্স" style="max-width:320px" autocomplete="off">
+    <button type="button" class="btn primary needs-net" data-act="saveShop">পরের ধাপ</button>
+  </section>`);
+  actions.saveShop = async btn => {
+    const v = $("shopIn").value.trim();
+    if (!v) return toast("দোকানের নাম দিন", true);
+    if (!needNet()) return;
+    await busy(btn, async () => {
+      try { await withTimeout(updateDoc(userDoc(), { shopName: v }), SAVE_TIMEOUT); profile.shopName = v; render(); }
+      catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); }
+    });
+  };
+}
+
+// ===== Entry form (stock-in, sale, opening stock) =====
+function makeForm(mode) {
+  const s = { item: lsGet("lastItem") || items()[0], cat: lsGet("lastCat") || "22", pieces: 1, unit: pref(), parts: { vori: "", ana: "", rati: "", point: "" }, gram: "", price: "", tried: false };
+  if (!items().includes(s.item)) s.item = items()[0];
+  if (!CATS.includes(s.cat)) s.cat = "22";
+  const out = mode === "out";
+  const max = { vori: 999, ana: 15, rati: 5, point: 9 };
+
+  const mg = () => s.unit === "gram" ? gramsToMg(num(s.gram, 3)) : partsToMg({ vori: num(s.parts.vori), ana: num(s.parts.ana), rati: num(s.parts.rati), point: num(s.parts.point) });
+  const value = () => ({ item: s.item, cat: s.cat, pieces: s.pieces, mg: mg(), price: out ? (s.price === "" ? null : num(s.price)) : null });
+  const chipsHtml = () => items().map(n => `<button type="button" class="chip" data-act="fItem" data-v="${esc(n)}" aria-pressed="${n === s.item}">${esc(n)}</button>`).join("")
+    + `<button type="button" class="chip new" data-act="fNewItem">+ নতুন</button>`;
+  const wbox = (k, label) => `<label><input class="field" data-in="fPart" data-k="${k}" inputmode="numeric" autocomplete="off" placeholder="০">${label}</label>`;
+
+  const html = `<div class="form">
+    <div class="lab">জিনিস</div><div class="chips" id="fChips">${chipsHtml()}</div>
+    <div class="lab">ক্যাটাগরি</div>
+    <div class="cats">${CATS.map(c => `<button type="button" class="catbtn" data-act="fCat" data-v="${c}" aria-pressed="${c === s.cat}">${badge(c, true)}<span>${CAT_NAME[c]}</span></button>`).join("")}</div>
+    ${out ? `<div class="info" id="fHave"></div>` : ""}
+    <div class="stepper"><div class="lab">পিস</div><div class="ctl">
+      <button type="button" class="round" data-act="fStep" data-v="-1" aria-label="এক পিস কম">${svg("minus", 20, 2)}</button>
+      <div class="count" id="fPieces" aria-live="polite"></div>
+      <button type="button" class="round" data-act="fStep" data-v="1" aria-label="এক পিস বেশি">${svg("plus", 20, 2)}</button></div></div>
+    <div class="lab">${out ? "বিক্রির ওজন" : mode === "opening" ? "মোট ওজন" : "ওজন"}<div class="seg" role="group" aria-label="ওজনের একক">
+      <button type="button" data-act="fUnit" data-v="vori">ভরি</button><button type="button" data-act="fUnit" data-v="gram">গ্রাম</button></div></div>
+    <div class="wboxes" id="fVori">${wbox("vori", "ভরি")}${wbox("ana", "আনা")}${wbox("rati", "রতি")}${wbox("point", "পয়েন্ট")}</div>
+    <div id="fGram"><input class="field left" data-in="fGram" inputmode="decimal" autocomplete="off" placeholder="০.০০ গ্রাম" aria-label="ওজন গ্রামে"></div>
+    <div class="muted-sm" id="fEq"></div>
+    ${out ? `<label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">দাম (মোট)<span class="money"><span>৳</span><input data-in="fPrice" inputmode="numeric" autocomplete="off" placeholder="০" aria-label="মোট দাম টাকায়"></span></label>` : ""}
+    ${mode !== "opening" ? `<div class="info tint" id="fAfter"></div>` : ""}
+    <div class="info err" id="fErr" role="alert" hidden></div>
+  </div>`;
+
+  function error() {
+    const v = value();
+    if (out) {
+      const e = checkSale(entries, v);
+      if (e) return e === "ওজন দিন" && !s.tried ? null : e;
+      if (v.price === null || v.price <= 0) return s.tried ? "দাম দিন" : null;
+      return null;
+    }
+    const e = checkAdd(v);
+    return e && (s.tried || e !== "ওজন দিন") ? e : null;
+  }
+
+  function update() {
+    document.querySelectorAll('[data-act="fItem"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.item));
+    document.querySelectorAll('[data-act="fCat"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.cat));
+    document.querySelectorAll('[data-act="fUnit"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.unit));
+    $("fPieces").textContent = toBn(s.pieces);
+    $("fVori").hidden = s.unit !== "vori";
+    $("fGram").hidden = s.unit !== "gram";
+    const m = mg();
+    $("fEq").textContent = m ? (s.unit === "vori" ? `= ${fmtGram(m)}` : `= ${fmtVori(m, { points: true })}`) : "";
+    const b = bucket(entries, s.cat, s.item);
+    const tag = `${esc(s.item)} · ${CAT_SHORT[s.cat]}`;
+    if (out) $("fHave").innerHTML = `<span class="sub">স্টকে আছে · ${tag}</span><b>${toBn(b.pieces)} পিস · ${W(b.mg)[0]}</b>`;
+    if ($("fAfter")) {
+      if (out) {
+        const p = b.pieces - s.pieces, w = b.mg - m;
+        const left = p === 0 && w > 0 && m > 0 ? `<span class="warn">পিস শেষ, কিন্তু ${W(w)[0]} বাকি থাকবে</span>` : `<span class="sub">বাকি থাকবে</span>`;
+        $("fAfter").innerHTML = `${left}<b>${toBn(Math.max(p, 0))} পিস · ${W(Math.max(w, 0))[0]}</b>`;
+      } else {
+        $("fAfter").innerHTML = `<span class="sub">স্টকে হবে · ${tag}</span><b>${toBn(b.pieces)} → ${toBn(b.pieces + s.pieces)} পিস<br>${W(b.mg)[0]} → ${W(b.mg + m)[0]}</b>`;
+      }
+    }
+    const err = error();
+    $("fErr").hidden = !err;
+    $("fErr").textContent = err || "";
+  }
+
+  function bind() {
+    actions.fItem = el => { s.item = el.dataset.v; lsSet("lastItem", s.item); update(); };
+    actions.fCat = el => { s.cat = el.dataset.v; lsSet("lastCat", s.cat); update(); };
+    actions.fStep = el => { s.pieces = Math.max(1, Math.min(9999, s.pieces + Number(el.dataset.v))); update(); };
+    actions.fUnit = el => {
+      if (s.unit === el.dataset.v) return;
+      const m = mg();
+      s.unit = el.dataset.v;
+      // Carry the typed weight across so switching units never loses it
+      if (m) {
+        if (s.unit === "gram") s.gram = (m / 1000).toFixed(2);
+        else { const p = mgToParts(m); s.parts = { vori: p.vori ? String(p.vori) : "", ana: p.ana ? String(p.ana) : "", rati: p.rati ? String(p.rati) : "", point: p.point ? String(p.point) : "" }; }
+      }
+      fillInputs(); update();
+    };
+    actions.fNewItem = async () => {
+      const name = await promptSheet({ title: "নতুন জিনিস", label: "জিনিসের নাম", ok: "যোগ করুন" });
+      if (!name) return;
+      if (items().includes(name)) { s.item = name; return update(); }
+      if (!needNet()) return;
+      try {
+        await withTimeout(updateDoc(userDoc(), { items: arrayUnion(name) }), SAVE_TIMEOUT);
+        if (!profile.items?.includes(name)) profile.items = [...items(), name];
+        s.item = name; lsSet("lastItem", name);
+        $("fChips").innerHTML = chipsHtml(); update();
+      } catch (e) { toast("যোগ হয়নি — আবার চেষ্টা করুন", true); }
+    };
+    inputs.fPart = el => {
+      const k = el.dataset.k;
+      let v = cleanNum(el.value).slice(0, 3);
+      if (v && Number(v) > max[k]) v = String(max[k]);
+      s.parts[k] = v; el.value = toBn(v); update();
+    };
+    inputs.fGram = el => { s.gram = cleanNum(el.value, 3).slice(0, 9); el.value = toBn(s.gram); update(); };
+    inputs.fPrice = el => { s.price = cleanNum(el.value).slice(0, 10); el.value = s.price ? toBn(Number(s.price).toLocaleString("en-IN")) : ""; update(); };
+  }
+
+  function fillInputs() {
+    document.querySelectorAll('[data-in="fPart"]').forEach(i => { i.value = toBn(s.parts[i.dataset.k]); });
+    const g = document.querySelector('[data-in="fGram"]'); if (g) g.value = toBn(s.gram);
+  }
+
+  function reset() {
+    s.pieces = 1; s.parts = { vori: "", ana: "", rati: "", point: "" }; s.gram = ""; s.price = ""; s.tried = false;
+    document.querySelectorAll(".form input").forEach(i => { i.value = ""; });
+    update();
+  }
+
+  // Validate for saving: returns the value or null after showing why not
+  function take() {
+    s.tried = true;
+    update();
+    const err = error();
+    if (err) { $("fErr").scrollIntoView({ block: "center", behavior: "smooth" }); return null; }
+    return value();
+  }
+
+  return { html, bind, update, reset, take, s };
+}
+
+// Save one entry. The document id is picked once and reused on retry, so a slow save that went through
+// is never saved twice.
+async function saveEntry(f, type) {
+  const v = f.take();
+  if (!v || !needNet()) return null;
+  f.pending = f.pending || { ref: doc(entriesCol()), at: new Date() };
+  const data = { type, item: v.item, cat: v.cat, pieces: v.pieces, mg: v.mg, at: Timestamp.fromDate(f.pending.at), createdAt: serverTimestamp() };
+  if (type === "out") data.price = v.price;
+  try {
+    await withTimeout(setDoc(f.pending.ref, data), SAVE_TIMEOUT);
+    const id = f.pending.ref.id;
+    f.pending = null;
+    lastSaved = { id, text: `${v.item} · ${CAT_SHORT[v.cat]} · ${toBn(v.pieces)} পিস ${type === "out" ? "বিক্রি" : "যোগ"}` };
+    return id;
+  } catch (e) {
+    toast(e.message === "timeout" ? "সেভ নিশ্চিত হয়নি — ইন্টারনেট দেখে আবার চাপুন" : "সেভ হয়নি — আবার চেষ্টা করুন", true);
+    return null;
+  }
+}
+
+function entryScreen(type) {
+  const f = makeForm(type);
+  const out = type === "out";
+  show(out ? "sale" : "add", `<section class="screen">${appbar(out ? "বিক্রি" : "মাল যোগ")}${f.html}
+    <div class="footer">
+      <button type="button" class="btn primary needs-net" data-act="save">${out ? "বিক্রি সেভ করুন" : "সেভ করুন"}</button>
+      ${out ? "" : `<button type="button" class="btn outline sm needs-net" data-act="saveMore">সেভ করে আরেকটা</button>`}
+    </div></section>`);
+  form = f;
+  f.bind();
+  f.update();
+  actions.save = btn => busy(btn, async () => { if (await saveEntry(f, type)) go("#home"); });
+  actions.saveMore = btn => busy(btn, async () => { if (await saveEntry(f, type)) { toast(`সেভ হয়েছে · ${lastSaved.text}`); f.reset(); window.scrollTo(0, 0); } });
+}
+
+// ===== Opening stock (first run) =====
+function loadDrafts() { try { return JSON.parse(localStorage.getItem("setupDrafts")) || []; } catch (e) { return []; } }
+function saveDrafts() { try { localStorage.setItem("setupDrafts", JSON.stringify(drafts)); } catch (e) {} }
+
+function setupScreen() {
+  const f = makeForm("opening");
+  const listHtml = () => drafts.length ? drafts.map((d, i) => `<div class="irow">${badge(d.cat, true)}<div class="mid"><div class="t">${esc(d.item)}</div><div class="muted-sm">${toBn(d.pieces)} পিস</div></div>
+      <div class="right"><div style="font-weight:600">${W(d.mg)[0]}</div><div class="muted-sm">${W(d.mg)[1]}</div></div>
+      <button type="button" class="icon-btn" data-act="rmDraft" data-i="${i}" aria-label="${esc(d.item)} বাদ দিন">${svg("x", 18, 2)}</button></div>`).join("")
+    : `<div class="empty" style="margin:20px 0">এখনো কিছু যোগ হয়নি</div>`;
+  show("setup", `<section class="screen">
+    <div style="margin:0 20px;padding:20px 0 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:13px;color:var(--gt);font-weight:600;letter-spacing:0.5px">প্রথমবার · একবারই</div><button type="button" class="linkbtn" style="color:var(--sub);font-weight:400" data-act="skip">পরে করব</button></div>
+      <h1 style="margin:0;font-size:26px">শুরুর স্টক</h1>
+      <p style="margin:0;font-size:15px;color:var(--sub);line-height:1.5">দোকানে এখন যা আছে, একরকম জিনিস একসাথে লিখুন।</p>
+    </div>
+    ${f.html.replace('<div class="info err" id="fErr" role="alert" hidden></div>', '<div class="info err" id="fErr" role="alert" hidden></div><button type="button" class="btn outline sm" data-act="addDraft">+ তালিকায় যোগ করুন</button>')}
+    <div style="padding:16px 20px 0;display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:18px">যোগ হয়েছে</h2><div class="muted-sm" id="dCount">${toBn(drafts.length)}টা</div></div>
+    <div class="list" id="dList">${listHtml()}</div>
+    <div class="footer"><button type="button" class="btn primary needs-net" data-act="saveAll" id="saveAll">সব সেভ করুন (${toBn(drafts.length)}টা)</button></div>
+  </section>`);
+  form = f;
+  f.bind();
+  f.update();
+  const redraw = () => {
+    $("dList").innerHTML = listHtml();
+    $("dCount").textContent = `${toBn(drafts.length)}টা`;
+    $("saveAll").textContent = `সব সেভ করুন (${toBn(drafts.length)}টা)`;
+    $("saveAll").disabled = !drafts.length;
+  };
+  $("saveAll").disabled = !drafts.length;
+  actions.addDraft = () => {
+    const v = f.take();
+    if (!v) return;
+    drafts.push({ item: v.item, cat: v.cat, pieces: v.pieces, mg: v.mg });
+    saveDrafts(); redraw(); f.reset();
+    toast(`যোগ হয়েছে · ${v.item} · ${CAT_SHORT[v.cat]}`);
+  };
+  actions.rmDraft = el => { drafts.splice(Number(el.dataset.i), 1); saveDrafts(); redraw(); };
+  actions.skip = async () => {
+    const ok = await confirmSheet({ title: "শুরুর স্টক পরে দেবেন?", body: drafts.length ? "তালিকায় যা যোগ করেছেন তা সেভ হবে না।" : "পরে 'মাল যোগ' দিয়ে স্টক দিতে পারবেন।", ok: "হ্যাঁ, পরে" });
+    if (!ok || !needNet()) return;
+    try { await withTimeout(updateDoc(userDoc(), { setupDone: true }), SAVE_TIMEOUT); profile.setupDone = true; drafts = []; saveDrafts(); go("#home"); }
+    catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); }
+  };
+  actions.saveAll = btn => busy(btn, async () => {
+    if (!drafts.length || !needNet()) return;
+    try {
+      // Fixed ids, so retrying after a timeout overwrites instead of duplicating
+      drafts.forEach(d => { if (!d.id) d.id = doc(entriesCol()).id; });
+      saveDrafts();
+      const at = Timestamp.fromDate(new Date());
+      for (let i = 0; i < drafts.length; i += 400) {
+        const batch = writeBatch(db);
+        drafts.slice(i, i + 400).forEach(d => batch.set(doc(entriesCol(), d.id), { type: "opening", item: d.item, cat: d.cat, pieces: d.pieces, mg: d.mg, at, createdAt: serverTimestamp() }));
+        await withTimeout(batch.commit(), SAVE_TIMEOUT * 2);
+      }
+      await withTimeout(updateDoc(userDoc(), { setupDone: true }), SAVE_TIMEOUT);
+      profile.setupDone = true;
+      toast(`${toBn(drafts.length)}টা সেভ হয়েছে`);
+      drafts = []; saveDrafts();
+      go("#home");
+    } catch (e) { toast("সেভ হয়নি — ইন্টারনেট দেখে আবার চাপুন", true); }
+  });
+}
+
+// ===== Home =====
+function homeScreen() {
+  const t = catTotals(entries);
+  const allPieces = CATS.reduce((n, c) => n + t[c].pieces, 0);
+  const [from, to] = range("today");
+  const today = summarize(filterEntries(entries, { from, to }));
+  const saved = lastSaved && entries.some(e => e.id === lastSaved.id);
+  show("home", `<section class="screen">
+    <div class="home-top">
+      <div><h1 class="shop">${esc(profile.shopName)}</h1>
+        <div class="status">${online ? `<span class="dot"></span>অনলাইন${lastSync ? ` · শেষ আপডেট ${fmtTime(lastSync)}` : ""}` : `<span class="dot off"></span>অফলাইন`}</div></div>
+      <a class="icon-btn ring" href="#settings" aria-label="সেটিংস">${svg("gear", 20, 1.6)}</a>
+    </div>
+    <div class="tiles">
+      <a class="tile add" href="#add"><span>${svg("plus", 26, 2)}</span>মাল যোগ</a>
+      <a class="tile sale" href="#sale"><span>${svg("cart", 24, 1.8)}</span>বিক্রি</a>
+    </div>
+    ${saved ? `<div class="saved" role="status"><span class="ck">${svg("check", 16, 2.2)}</span>
+      <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">সেভ হয়েছে</div><div class="muted-sm">${esc(lastSaved.text)}</div></div>
+      <button type="button" class="linkbtn needs-net" data-act="undo">বাতিল</button></div>` : ""}
+    <a class="section-link" href="#stock">
+      <div class="sec-head"><h2>স্টক</h2><span class="gold-link">মোট ${toBn(allPieces)} পিস${svg("chev", 16, 2)}</span></div>
+      ${CATS.map(c => `<div class="catrow">${badge(c)}<div class="mid">${toBn(t[c].pieces)} পিস</div><div class="right"><div class="big">${W(t[c].mg)[0]}</div><div class="muted-sm">${W(t[c].mg)[1]}</div></div></div>`).join("")}
+    </a>
+    <a class="hist-link" href="#history">
+      <span style="color:var(--gt);display:flex">${svg("clock", 22, 1.6)}</span>
+      <div style="flex:1"><div style="font-size:17px;font-weight:600">হিসাব</div><div class="muted-sm">আজ: +${toBn(today.inPieces)} পিস যোগ · −${toBn(today.outPieces)} পিস বিক্রি</div></div>
+      <span class="sub" style="display:flex">${svg("chev", 20, 1.8)}</span>
+    </a>
+  </section>`);
+  actions.undo = async () => {
+    const e = entries.find(x => x.id === lastSaved?.id);
+    if (!e || !needNet()) return;
+    const eff = deleteEffect(entries, e);
+    if (eff.error) return alertSheet("বাতিল করা যাবে না", eff.error);
+    try { await withTimeout(deleteDoc(doc(entriesCol(), e.id)), SAVE_TIMEOUT); lastSaved = null; toast("বাতিল হয়েছে"); }
+    catch (err) { toast("বাতিল হয়নি — আবার চেষ্টা করুন", true); }
+  };
+}
+
+// ===== Stock =====
+function stockScreen() {
+  const all = [...buckets(entries).values()].filter(b => b.pieces !== 0 || b.mg !== 0);
+  const order = items();
+  const pos = n => { const i = order.indexOf(n); return i < 0 ? 999 : i; };
+  const cats = stockTab === "all" ? CATS : [stockTab];
+  const secs = cats.map(c => {
+    const rows = all.filter(b => b.cat === c).sort((a, b) => pos(a.item) - pos(b.item) || a.item.localeCompare(b.item));
+    const p = rows.reduce((n, b) => n + b.pieces, 0), mg = rows.reduce((n, b) => n + b.mg, 0);
+    return `<div class="cat-sec"><div class="head"><h2>${CAT_NAME[c]}</h2><div class="muted-sm">${toBn(p)} পিস · ${W(mg)[0]}</div></div>
+      ${rows.length ? rows.map(b => `<div class="irow">${badge(c, true)}<div class="mid"><div class="t">${esc(b.item)}</div>
+        <div class="muted-sm${b.pieces <= 0 ? " warn" : ""}">${b.pieces <= 0 ? "পিস শেষ · ওজন বাকি" : `${toBn(b.pieces)} পিস`}</div></div>
+        <div class="right"><div style="font-weight:600">${W(b.mg)[0]}</div><div class="muted-sm">${W(b.mg)[1]}</div></div></div>`).join("")
+      : `<div class="muted-sm" style="padding:14px 0">কিছু নেই</div>`}</div>`;
+  }).join("");
+  const tabs = [["all", "সব"], ...CATS.map(c => [c, CAT_SHORT[c]])];
+  show("stock", `<section class="screen">${appbar("স্টক")}
+    <div class="tabs4" role="group" aria-label="ক্যাটাগরি">${tabs.map(([k, l]) => `<button type="button" data-act="tab" data-v="${k}" aria-pressed="${k === stockTab}">${l}</button>`).join("")}</div>
+    ${all.length ? secs : `<div class="empty">এখনো কোনো স্টক নেই।<br>হোম থেকে 'মাল যোগ' করুন।</div>`}
+    <div style="height:24px"></div></section>`);
+  actions.tab = el => { stockTab = el.dataset.v; stockScreen(); };
+}
+
+// ===== History =====
+function histRange() {
+  if (hist.range === "custom") {
+    const from = hist.from ? startOfDay(new Date(hist.from + "T00:00")) : null;
+    const to = hist.to ? addDays(new Date(hist.to + "T00:00"), 1) : null;
+    return [from, to];
+  }
+  return range(hist.range);
+}
+
+function historyScreen() {
+  const [from, to] = histRange();
+  const list = filterEntries(entries, { from, to, type: hist.type, item: hist.item, cat: hist.cat });
+  const s = summarize(list);
+  const groups = [];
+  for (const e of list) {
+    const k = dayKey(e.at);
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, d: e.at, rows: [] });
+    groups[groups.length - 1].rows.push(e);
+  }
+  const allItems = [...new Set([...items(), ...entries.map(e => e.item)])];
+  const ranges = [["today", "আজ"], ["week", "এই সপ্তাহ"], ["month", "এই মাস"], ["all", "সব সময়"], ["custom", "তারিখ"]];
+  const row = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}">${badge(e.cat, true)}
+    <div class="mid"><div class="t">${esc(e.item)}<span class="tag ${e.type}">${TYPE_NAME[e.type]}</span></div>
+      <div class="muted-sm">${toBn(e.pieces)} পিস · ${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}</div></div>
+    <div class="right"><div style="font-weight:600">${e.type === "out" ? "−" : "+"}${toBn(e.pieces)}</div><div class="muted-sm">${fmtTime(e.at)}</div></div></a>`;
+  show("history", `<section class="screen">${appbar("হিসাব")}
+    <div class="pills" role="group" aria-label="সময়">${ranges.map(([k, l]) => `<button type="button" class="pill" data-act="hRange" data-v="${k}" aria-pressed="${k === hist.range}">${l}</button>`).join("")}</div>
+    ${hist.range === "custom" ? `<div class="dates"><label>থেকে<input type="date" data-in="hFrom" value="${esc(hist.from)}"></label><label>পর্যন্ত<input type="date" data-in="hTo" value="${esc(hist.to)}"></label></div>` : ""}
+    <div class="seg3" role="group" aria-label="ধরন">${[["all", "সব"], ["in", "যোগ"], ["out", "বিক্রি"]].map(([k, l]) => `<button type="button" data-act="hType" data-v="${k}" aria-pressed="${k === hist.type}">${l}</button>`).join("")}</div>
+    <div class="selects">
+      <select data-in="hItem" aria-label="জিনিস" class="${hist.item ? "on" : ""}"><option value="">জিনিস: সব</option>${allItems.map(n => `<option value="${esc(n)}"${n === hist.item ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+      <select data-in="hCat" aria-label="ক্যাটাগরি" class="${hist.cat ? "on" : ""}"><option value="">ক্যাটাগরি: সব</option>${CATS.map(c => `<option value="${c}"${c === hist.cat ? " selected" : ""}>${CAT_SHORT[c]}</option>`).join("")}</select>
+    </div>
+    <div class="summary">
+      <div><div class="muted-sm">মোট যোগ</div><div class="n" style="color:var(--gt)">+${toBn(s.inPieces)} পিস</div><div class="muted-sm">${W(s.inMg)[0]}</div></div>
+      <div><div class="muted-sm">মোট বিক্রি</div><div class="n">−${toBn(s.outPieces)} পিস</div><div class="muted-sm">${s.priced ? fmtTaka(s.outPrice) : W(s.outMg)[0]}</div></div>
+    </div>
+    ${groups.length ? groups.map(g => `<div class="group"><div class="group-h">${dayLabel(g.d)}</div>${g.rows.map(row).join("")}</div>`).join("") : `<div class="empty">এই সময়ে কোনো এন্ট্রি নেই</div>`}
+    <div style="height:24px"></div></section>`);
+  actions.hRange = el => { hist.range = el.dataset.v; historyScreen(); };
+  actions.hType = el => { hist.type = el.dataset.v; historyScreen(); };
+  inputs.hItem = (el, e) => { if (e.type === "change") { hist.item = el.value; historyScreen(); } };
+  inputs.hCat = (el, e) => { if (e.type === "change") { hist.cat = el.value; historyScreen(); } };
+  inputs.hFrom = (el, e) => { if (e.type === "change") { hist.from = el.value; historyScreen(); } };
+  inputs.hTo = (el, e) => { if (e.type === "change") { hist.to = el.value; historyScreen(); } };
+}
+
+// ===== Entry detail =====
+function detailScreen(id) {
+  const e = entries.find(x => x.id === id);
+  if (!e) return show("detail", `<section class="screen">${appbar("এন্ট্রির বিস্তারিত", "#history")}<div class="empty">এন্ট্রি পাওয়া যায়নি — হয়তো মুছে ফেলা হয়েছে।</div></section>`);
+  const kv = (k, v) => `<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  show("detail", `<section class="screen">${appbar("এন্ট্রির বিস্তারিত", "#history")}
+    <div style="margin:8px 20px 0">
+      ${kv("ধরন", TYPE_NAME[e.type])}
+      ${kv("তারিখ", `${fmtWeekday(e.at)}<br><span class="muted-sm" style="font-weight:400">${fmtTime(e.at)}</span>`)}
+      ${kv("জিনিস", esc(e.item))}
+      ${kv("ক্যাটাগরি", badge(e.cat, true))}
+      ${kv("পিস", toBn(e.pieces))}
+      ${kv("ওজন", `${fmtVori(e.mg, { points: true })}<br><span class="muted-sm" style="font-weight:400">${fmtGram(e.mg)}</span>`)}
+      ${e.type === "out" ? kv("দাম", typeof e.price === "number" ? fmtTaka(e.price) : "—") : ""}
+    </div>
+    <div style="margin:20px 20px 24px"><button type="button" class="btn dangerline sm needs-net" data-act="del">মুছুন</button></div>
+  </section>`);
+  actions.del = async () => {
+    const eff = deleteEffect(entries, e);
+    if (eff.error) return alertSheet("মোছা যাবে না", eff.error);
+    const ok = await confirmSheet({
+      title: "এই এন্ট্রি মুছবেন?", danger: true, ok: "হ্যাঁ, মুছুন",
+      body: `${esc(e.item)} · ${CAT_SHORT[e.cat]} · ${toBn(e.pieces)} পিস · ${W(e.mg)[0]} ${TYPE_NAME[e.type]}`,
+      extra: `<div class="info tint"><span class="sub">স্টক বদলাবে</span><b>${toBn(eff.before.pieces)} → ${toBn(eff.after.pieces)} পিস<br>${W(eff.before.mg)[0]} → ${W(eff.after.mg)[0]}</b></div>`
+    });
+    if (!ok || !needNet()) return;
+    try {
+      await withTimeout(deleteDoc(doc(entriesCol(), e.id)), SAVE_TIMEOUT);
+      if (lastSaved?.id === e.id) lastSaved = null;
+      toast("মুছে ফেলা হয়েছে");
+      go("#history");
+    } catch (err) { toast("মোছা হয়নি — আবার চেষ্টা করুন", true); }
+  };
+}
+
+// ===== Settings =====
+function settingsScreen() {
+  const seg = (act, opts, on) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === on}">${l}</button>`).join("")}</div>`;
+  show("settings", `<section class="screen">${appbar("সেটিংস")}
+    <div class="set-sec"><div class="set-h">দোকান</div>
+      <button type="button" class="set-row tap" data-act="shop"><span>দোকানের নাম</span><span class="sub" style="display:flex;align-items:center;gap:4px">${esc(profile.shopName)}${svg("chev", 18, 1.8)}</span></button></div>
+    <div class="set-sec"><div class="set-h">জিনিসের তালিকা</div>
+      ${items().map(n => `<div class="set-row"><span>${esc(n)}</span><button type="button" class="icon-btn needs-net" data-act="rmItem" data-v="${esc(n)}" aria-label="${esc(n)} তালিকা থেকে বাদ দিন">${svg("x", 18, 1.8)}</button></div>`).join("")}
+      <button type="button" class="btn outline sm needs-net" style="margin-top:10px;border-style:dashed" data-act="addItem">+ নতুন জিনিস</button></div>
+    <div class="set-sec"><div class="set-h">দেখানো</div>
+      <div class="set-row"><span>ওজন আগে দেখাবে</span>${seg("unit", [["vori", "ভরি"], ["gram", "গ্রাম"]], pref())}</div>
+      <div class="set-row"><span>থিম</span>${seg("theme", [["light", "লাইট"], ["dark", "ডার্ক"], ["auto", "অটো"]], themePref())}</div></div>
+    <div class="set-sec"><div class="set-h">নিরাপত্তা</div>
+      <button type="button" class="set-row tap" data-act="pin"><span>PIN বদলান</span><span class="sub" style="display:flex">${svg("chev", 18, 1.8)}</span></button>
+      <div class="set-row"><span>নিজে থেকে লক</span>${seg("lockMin", LOCK_CHOICES.map(m => [String(m), `${toBn(m)} মি.`]), String(profile.lockMinutes || 5))}</div></div>
+    <div style="margin:28px 20px 8px"><button type="button" class="btn ghost sm" style="color:var(--danger)" data-act="logout">${svg("out", 20, 1.8)}লগ আউট</button></div>
+    <div class="muted-sm" style="text-align:center;margin:0 20px 28px">${esc(user.email || "")}</div>
+  </section>`);
+  const save = async (data, okMsg) => {
+    if (!needNet()) return false;
+    try { await withTimeout(updateDoc(userDoc(), data), SAVE_TIMEOUT); if (okMsg) toast(okMsg); return true; }
+    catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); return false; }
+  };
+  actions.shop = async () => {
+    const v = await promptSheet({ title: "দোকানের নাম", label: "নাম", value: profile.shopName });
+    if (v && v !== profile.shopName && await save({ shopName: v }, "নাম বদলানো হয়েছে")) { profile.shopName = v; settingsScreen(); }
+  };
+  actions.addItem = async () => {
+    const v = await promptSheet({ title: "নতুন জিনিস", label: "জিনিসের নাম", ok: "যোগ করুন" });
+    if (!v) return;
+    if (items().includes(v)) return toast("এই নাম আগেই আছে", true);
+    if (!profile.items) await save({ items: [...DEFAULT_ITEMS, v] }, "যোগ হয়েছে");
+    else await save({ items: arrayUnion(v) }, "যোগ হয়েছে");
+  };
+  actions.rmItem = async el => {
+    const n = el.dataset.v;
+    const left = [...buckets(entries).values()].some(b => b.item === n && (b.pieces > 0 || b.mg > 0));
+    if (left) return alertSheet("বাদ দেওয়া যাবে না", `${esc(n)} এখনো স্টকে আছে। আগে বিক্রি করুন বা এন্ট্রি মুছুন।`);
+    if (items().length <= 1) return toast("অন্তত একটা জিনিস রাখতে হবে", true);
+    const ok = await confirmSheet({ title: `${esc(n)} বাদ দেবেন?`, body: "আগের হিসাবে এই নাম থেকে যাবে, শুধু নতুন এন্ট্রিতে দেখাবে না।", ok: "বাদ দিন", danger: true });
+    if (!ok) return;
+    if (!profile.items) await save({ items: DEFAULT_ITEMS.filter(x => x !== n) });
+    else await save({ items: arrayRemove(n) });
+  };
+  actions.unit = async el => { if (el.dataset.v !== pref()) await save({ unitPref: el.dataset.v }); };
+  actions.theme = el => { setTheme(el.dataset.v); settingsScreen(); };
+  actions.lockMin = async el => { const m = Number(el.dataset.v); if (m !== profile.lockMinutes) await save({ lockMinutes: m }); };
+  actions.pin = () => { pinFlow = null; pinScreen("change"); };
+  actions.logout = async () => {
+    const ok = await confirmSheet({ title: "লগ আউট করবেন?", body: "আবার ঢুকতে Google দিয়ে লগইন করতে হবে।", ok: "লগ আউট", danger: true });
+    if (ok) { location.hash = ""; await signOut(auth); }
+  };
+}
+
+// ===== Data =====
+function stopData() {
+  unsubs.forEach(u => u());
+  unsubs = [];
+  profile = null; entries = []; entriesReady = false; lastSync = null; lastSaved = null;
+}
+
+let creating = false;
+function startData() {
+  unsubs.push(onSnapshot(userDoc(), snap => {
+    if (!snap.exists()) {
+      if (creating) return;
+      creating = true;
+      setDoc(userDoc(), { shopName: "", items: DEFAULT_ITEMS, unitPref: "vori", setupDone: false, lockMinutes: 5, createdAt: serverTimestamp() })
+        .catch(() => toast("প্রোফাইল তৈরি হয়নি — রিফ্রেশ করুন", true))
+        .finally(() => { creating = false; });
+      return;
+    }
+    const first = !profile;
+    profile = snap.data();
+    lastSync = new Date();
+    if (first || screen === "boot") render(); else refresh();
+  }, () => toast("ডেটা আনা যায়নি — ইন্টারনেট দেখে রিফ্রেশ করুন", true)));
+
+  unsubs.push(onSnapshot(query(entriesCol(), orderBy("at", "desc")), snap => {
+    entries = snap.docs.map(d => { const x = d.data(); return { id: d.id, ...x, at: x.at?.toDate?.() || new Date() }; });
+    entriesReady = true;
+    lastSync = new Date();
+    refresh();
+  }, () => toast("ডেটা আনা যায়নি — ইন্টারনেট দেখে রিফ্রেশ করুন", true)));
+}
+
+// ===== Online / offline, idle lock =====
+function setOnline(v) {
+  online = v;
+  $("offline").hidden = v;
+  document.body.toggleAttribute("data-offline", !v);
+  if (screen === "home") render();
+}
+window.addEventListener("online", () => setOnline(true));
+window.addEventListener("offline", () => setOnline(false));
+setOnline(navigator.onLine);
+
+["pointerdown", "keydown"].forEach(ev => addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true }));
+setInterval(() => { if (user && !locked && Date.now() - lastActive > lockMs()) lock(); }, 20000);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && user && Date.now() - hiddenAt > lockMs()) lock();
+});
+
+// ===== Start =====
+if (firebaseConfig.apiKey.startsWith("YOUR_")) {
+  app.innerHTML = `<section class="screen center"><h1 style="margin:0">Firebase সেটআপ বাকি</h1><p class="sub">app.js-এ firebaseConfig বসান (README দেখুন)।</p></section>`;
+} else {
+  const fb = initializeApp(firebaseConfig);
+  auth = getAuth(fb);
+  db = getFirestore(fb);
+  provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  onAuthStateChanged(auth, u => {
+    stopData();
+    user = u;
+    locked = true;
+    pinFlow = null;
+    if (u) startData();
+    render();
+  });
+  render();
+}
+
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
