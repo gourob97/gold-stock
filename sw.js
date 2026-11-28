@@ -1,6 +1,6 @@
 // Network-first app shell: always fresh when online, cached copy only so the app still opens offline
 // (it then shows the offline banner; nothing can be saved). Firebase traffic is never intercepted.
-const CACHE = "gold-stock-v1";
+const CACHE = "gold-stock-v2";
 const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./weight.js", "./stock.js", "./dates.js", "./pin.js", "./manifest.webmanifest", "./icon.svg", "./icon-192.png"];
 
 self.addEventListener("install", e => {
@@ -22,8 +22,10 @@ self.addEventListener("fetch", e => {
   const sameOrigin = url.origin === self.location.origin;
   const firebaseSdk = url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/");
   if (!sameOrigin && !firebaseSdk) return;
+  // no-cache: always ask the server whether the file changed, instead of trusting the browser's
+  // HTTP cache (GitHub Pages lets browsers keep files for 10 minutes)
   e.respondWith(
-    fetch(req)
+    fetch(req, sameOrigin ? { cache: "no-cache" } : undefined)
       .then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
         return res;
