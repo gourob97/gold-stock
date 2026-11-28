@@ -66,6 +66,7 @@ let watchedShop = null; // the shopId the shop and entries listeners are on
 let shopUnsubs = [];
 let myShops = [];       // every shop this person is in: [{ id, shopName, memberUids, ... }]
 let invite = null;      // invites/{my email}, if any
+let startMode = null;   // no shop yet: null (choose), "new" (name a shop) or "join" (wait for an invite)
 let inviteReady = false;
 let entries = [];       // shops/{shopId}/entries, newest first
 let entriesReady = false;
@@ -367,22 +368,24 @@ async function forgotPin() {
 }
 
 // ===== No shop yet: start one, or wait for a partner's invite =====
+// First a choice between the two, so nobody opens a shop when they meant to join one.
 function newShopScreen() {
+  const another = !!(me.shopId && !shopGone && shop);   // already in a shop, adding one from the shop list
+  if (!another && startMode === "join") return joinWaitScreen();
+  if (!another && startMode !== "new") return startChoiceScreen();
   // Pre-fill from the name an older version kept on the user doc
-  const another = !!(me.shopId && !shopGone && shop);
   const keep = $("shopIn")?.value ?? (another ? "" : me.shopName ?? "");
   show("newshop", `<section class="screen center login">
-    ${another ? `<a class="icon-btn back" href="#home" aria-label="পেছনে" style="position:absolute;top:14px;left:12px">${svg("back", 24, 2)}</a>` : ""}
+    ${another ? `<a class="icon-btn back" href="#home" aria-label="পেছনে" style="position:absolute;top:14px;left:12px">${svg("back", 24, 2)}</a>`
+      : `<button type="button" class="icon-btn back" data-act="startBack" aria-label="পেছনে" style="position:absolute;top:14px;left:12px">${svg("back", 24, 2)}</button>`}
     <div class="brandmark" aria-hidden="true">স</div>
-    ${shopGone ? `<p class="warn">আপনাকে আগের দোকান থেকে সরানো হয়েছে।</p>` : ""}
     <h1>নতুন দোকান</h1>
     <p>অ্যাপের উপরে এই নাম দেখাবে। পরে সেটিংস থেকে বদলাতে পারবেন।</p>
     <input class="field left" id="shopIn" maxlength="40" placeholder="যেমন: মা জুয়েলার্স" style="max-width:320px" autocomplete="off" value="${esc(keep)}">
     <button type="button" class="btn primary needs-net" data-act="saveShop">পরের ধাপ</button>
-    ${another ? `<p class="muted-sm" style="max-width:320px">“${esc(shop.shopName)}” থেকেও বের হবেন না — দুটো দোকানই থাকবে, উপরের নাম চেপে বদলাতে পারবেন।</p>` : `<div class="info tint" style="max-width:320px;width:100%;text-align:left;flex-direction:column;align-items:flex-start;gap:6px;margin-top:12px"><b style="text-align:left">অংশীদারের দোকানে যোগ দেবেন?</b>
-      <span>দোকান না খুলে, অংশীদারকে সেটিংস → মালিক থেকে এই Gmail-এ আমন্ত্রণ পাঠাতে বলুন:</span><b style="text-align:left;word-break:break-all">${esc(myEmail())}</b>
-      <span class="muted-sm">আমন্ত্রণ এলে এখানে নিজে থেকেই দেখাবে।</span></div>`}
+    ${another ? `<p class="muted-sm" style="max-width:320px">“${esc(shop.shopName)}” থেকেও বের হবেন না — দুটো দোকানই থাকবে, উপরের নাম চেপে বদলাতে পারবেন।</p>` : ""}
   </section>`);
+  actions.startBack = () => { startMode = null; render(); };
   actions.saveShop = async btn => {
     const v = $("shopIn").value.trim();
     if (!v) return toast("দোকানের নাম দিন", true);
@@ -402,6 +405,46 @@ function newShopScreen() {
       } catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); }
     });
   };
+}
+
+function startChoiceScreen() {
+  show("newshop", `<section class="screen center login">
+    <div class="brandmark" aria-hidden="true">স</div>
+    ${shopGone ? `<p class="warn">আপনাকে আগের দোকান থেকে সরানো হয়েছে।</p>` : ""}
+    <h1>আপনি কী করবেন?</h1>
+    <div class="choices">
+      <button type="button" class="choice" data-act="startNew"><span class="ch-ic">${svg("store", 28, 1.8)}</span>
+        <span><span class="ch-t">নতুন দোকান খুলুন</span><span class="ch-s">আপনি নিজের দোকানের হিসাব রাখবেন। পরে অংশীদার যোগ করতে পারবেন।</span></span></button>
+      <button type="button" class="choice" data-act="startJoin"><span class="ch-ic">${svg("mail", 28, 1.8)}</span>
+        <span><span class="ch-t">অংশীদারের দোকানে যোগ দিন</span><span class="ch-s">দোকান আগেই খোলা আছে, অংশীদার আপনাকে আমন্ত্রণ পাঠাবেন।</span></span></button>
+    </div>
+  </section>`);
+  actions.startNew = () => { startMode = "new"; render(); };
+  actions.startJoin = () => { startMode = "join"; render(); };
+}
+
+// Waiting for a partner's invite. When it arrives, render() shows the join screen by itself.
+function joinWaitScreen() {
+  const em = myEmail();
+  const msg = `সোনার স্টক অ্যাপে আমাকে আপনার দোকানে যোগ করুন।\nসেটিংস → মালিক → “+ অংশীদার যোগ করুন”-এ এই Gmail দিন:\n${em}`;
+  show("newshop", `<section class="screen center login">
+    <button type="button" class="icon-btn back" data-act="startBack" aria-label="পেছনে" style="position:absolute;top:14px;left:12px">${svg("back", 24, 2)}</button>
+    <div class="brandmark" aria-hidden="true">স</div>
+    <h1>অংশীদারের দোকানে যোগ দিন</h1>
+    <p>অংশীদারকে বলুন অ্যাপের <b>সেটিংস → মালিক → “+ অংশীদার যোগ করুন”</b>-এ আপনার এই Gmail দিতে:</p>
+    <div class="my-email">${esc(em)}</div>
+    <div class="row2" style="width:100%;max-width:320px">
+      ${typeof navigator.share === "function" ? `<button type="button" class="btn outline sm" data-act="shareEmail">শেয়ার করুন</button>` : `<a class="btn outline sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a>`}
+      <button type="button" class="btn outline sm" data-act="copyEmail">কপি করুন</button>
+    </div>
+    <div class="waiting" role="status"><div class="spinner sm" aria-hidden="true"></div>আমন্ত্রণের অপেক্ষায়… এলে এখানে নিজে থেকেই দেখাবে।</div>
+    <p class="muted-sm" style="max-width:320px">অন্য Gmail দিয়ে আমন্ত্রণ পাঠালে এখানে আসবে না — তখন সেই Gmail দিয়ে লগইন করুন।</p>
+    <button type="button" class="linkbtn" data-act="logout">অন্য Gmail দিয়ে লগইন</button>
+  </section>`);
+  actions.startBack = () => { startMode = null; render(); };
+  actions.shareEmail = async () => { try { await navigator.share({ text: msg }); } catch (e) { if (e.name !== "AbortError") toast("শেয়ার হয়নি — কপি করে পাঠান", true); } };
+  actions.copyEmail = async () => { try { await navigator.clipboard.writeText(em); toast("কপি হয়েছে"); } catch (e) { toast("কপি হয়নি", true); } };
+  actions.logout = async () => { location.hash = ""; await signOut(auth); };
 }
 
 // ===== A partner invited this Gmail address =====
@@ -1198,7 +1241,7 @@ function stopData() {
   unsubs.forEach(u => u());
   unsubs = [];
   stopShop();
-  me = null; myShops = []; invite = null; inviteReady = false; lastSync = null;
+  me = null; myShops = []; invite = null; inviteReady = false; lastSync = null; startMode = null;
 }
 
 // The shop doc and its entries, for whichever shop users/{uid}.shopId names
