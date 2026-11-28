@@ -31,6 +31,8 @@ const IC = {
   cart: '<path d="M6 6h15l-1.5 9h-12z"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M6 6L5 3H2"/>',
   clock: '<path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/>', chev: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 18l-6-6 6-6"/>',
   check: '<path d="M5 12l5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', del: '<path d="M10 5a2 2 0 0 0-1.34.52l-6.33 5.74a1 1 0 0 0 0 1.48l6.33 5.74A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6"/><path d="m18 9-6 6"/>',
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
   out: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11"/>'
 };
@@ -85,7 +87,7 @@ function sheet(html, read = null) {
       const b = e.target.closest("[data-v]");
       if (!b) return;
       const v = b.dataset.v;
-      done(v === "ok" && read ? read(body) : v === "ok" ? true : null);
+      done(v === "ok" ? (read ? read(body) : true) : v === "no" ? null : v);
     };
     dlg.oncancel = e => { e.preventDefault(); done(null); };
     dlg.onclick = e => { if (e.target === dlg) done(null); };
@@ -183,7 +185,7 @@ function refresh() {
   if (["home", "stock", "history", "detail", "settings"].includes(screen) || screen === "boot") render();
 }
 
-const appbar = (title, back = "#home") => `<div class="appbar"><a class="icon-btn back" href="${back}" aria-label="পেছনে">${svg("back", 24, 2)}</a><h1>${title}</h1></div>`;
+const appbar = (title, back = "#home") => `<div class="appbar">${back ? `<a class="icon-btn back" href="${back}" aria-label="পেছনে">${svg("back", 24, 2)}</a>` : ""}<h1${back ? "" : ' style="padding:6px 0"'}>${title}</h1></div>`;
 
 // ===== Login =====
 function loginScreen() {
@@ -565,36 +567,55 @@ function setupScreen() {
   });
 }
 
+// ===== Tab bar (home, stock, history, settings) with the + in the middle =====
+function tabbar(active) {
+  const tab = (href, ic, label, key) => `<a href="${href}" class="tab${key === active ? " on" : ""}"${key === active ? ' aria-current="page"' : ""}><span class="tab-ic">${svg(ic, 22, 1.8)}</span>${label}</a>`;
+  return `<nav class="tabbar" aria-label="প্রধান মেনু">
+    ${tab("#home", "home", "হোম", "home")}${tab("#stock", "box", "স্টক", "stock")}
+    <div class="tab-mid"><button type="button" class="fab" data-act="plus" aria-label="স্টক যোগ বা বিক্রি">${svg("plus", 28, 2.2)}</button></div>
+    ${tab("#history", "clock", "হিসাব", "history")}${tab("#settings", "gear", "সেটিংস", "settings")}
+  </nav>`;
+}
+function bindTabbar() {
+  actions.plus = async () => {
+    const v = await sheet(`<h2>কী করবেন?</h2>
+      <div class="row2">
+        <button type="button" class="tile add" data-v="add"><span>${svg("plus", 26, 2)}</span>স্টক যোগ</button>
+        <button type="button" class="tile sale" data-v="sale"><span>${svg("cart", 24, 1.8)}</span>বিক্রি</button>
+      </div>`);
+    if (v) go("#" + v);
+  };
+}
+
+// One entry in a list (home and history)
+const entryRow = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}">${badge(e.cat, true)}
+    <div class="mid"><div class="t">${esc(e.item)}<span class="tag ${e.type}">${TYPE_NAME[e.type]}</span></div>
+      <div class="muted-sm">${toBn(e.pieces)} পিস · ${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}</div></div>
+    <div class="right"><div style="font-weight:600">${e.type === "out" ? "−" : "+"}${toBn(e.pieces)}</div><div class="muted-sm">${fmtTime(e.at)}</div></div></a>`;
+
 // ===== Home =====
 function homeScreen() {
-  const t = catTotals(entries);
-  const allPieces = CATS.reduce((n, c) => n + t[c].pieces, 0);
   const [from, to] = range("today");
-  const today = summarize(filterEntries(entries, { from, to }));
+  const todays = filterEntries(entries, { from, to });
+  const today = summarize(todays);
   const saved = lastSaved && entries.some(e => e.id === lastSaved.id);
-  show("home", `<section class="screen">
+  show("home", `<section class="screen with-tabs">
     <div class="home-top">
       <div><h1 class="shop">${esc(profile.shopName)}</h1>
         <div class="status">${online ? `<span class="dot"></span>অনলাইন${lastSync ? ` · শেষ আপডেট ${fmtTime(lastSync)}` : ""}` : `<span class="dot off"></span>অফলাইন`}</div></div>
-      <a class="icon-btn ring" href="#settings" aria-label="সেটিংস">${svg("gear", 20, 1.6)}</a>
-    </div>
-    <div class="tiles">
-      <a class="tile add" href="#add"><span>${svg("plus", 26, 2)}</span>স্টক যোগ</a>
-      <a class="tile sale" href="#sale"><span>${svg("cart", 24, 1.8)}</span>বিক্রি</a>
     </div>
     ${saved ? `<div class="saved" role="status"><span class="ck">${svg("check", 16, 2.2)}</span>
       <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">সেভ হয়েছে</div><div class="muted-sm">${esc(lastSaved.text)}</div></div>
       <button type="button" class="linkbtn needs-net" data-act="undo">বাতিল</button></div>` : ""}
-    <a class="section-link" href="#stock">
-      <div class="sec-head"><h2>স্টক</h2><span class="gold-link">মোট ${toBn(allPieces)} পিস${svg("chev", 16, 2)}</span></div>
-      ${CATS.map(c => `<div class="catrow">${badge(c)}<div class="mid">${toBn(t[c].pieces)} পিস</div><div class="right"><div class="big">${W(t[c].mg)[0]}</div><div class="muted-sm">${W(t[c].mg)[1]}</div></div></div>`).join("")}
-    </a>
-    <a class="hist-link" href="#history">
-      <span style="color:var(--gt);display:flex">${svg("clock", 22, 1.6)}</span>
-      <div style="flex:1"><div style="font-size:17px;font-weight:600">হিসাব</div><div class="muted-sm">আজ: +${toBn(today.inPieces)} পিস যোগ · −${toBn(today.outPieces)} পিস বিক্রি</div></div>
-      <span class="sub" style="display:flex">${svg("chev", 20, 1.8)}</span>
-    </a>
-  </section>`);
+    <div class="summary">
+      <div><div class="muted-sm">আজ যোগ</div><div class="n" style="color:var(--gt)">+${toBn(today.inPieces)} পিস</div><div class="muted-sm">${W(today.inMg)[0]}</div></div>
+      <div><div class="muted-sm">আজ বিক্রি</div><div class="n">−${toBn(today.outPieces)} পিস</div><div class="muted-sm">${today.priced ? fmtTaka(today.outPrice) : W(today.outMg)[0]}</div></div>
+    </div>
+    <div class="group"><div class="group-h"><span class="serif" style="font-size:18px;color:var(--tx)">আজকের এন্ট্রি</span>${todays.length ? `<a href="#history" class="gold-link" style="text-decoration:none">সব হিসাব${svg("chev", 16, 2)}</a>` : ""}</div>
+      ${todays.length ? todays.map(entryRow).join("") : `<div class="empty" style="margin:28px 0">আজ এখনো কোনো এন্ট্রি নেই।<br>নিচের <b style="color:var(--gt)">+</b> চেপে স্টক যোগ বা বিক্রি করুন।</div>`}
+    </div>
+  </section>${tabbar("home")}`);
+  bindTabbar();
   actions.undo = async () => {
     const e = entries.find(x => x.id === lastSaved?.id);
     if (!e || !needNet()) return;
@@ -621,10 +642,11 @@ function stockScreen() {
       : `<div class="muted-sm" style="padding:14px 0">কিছু নেই</div>`}</div>`;
   }).join("");
   const tabs = [["all", "সব"], ...CATS.map(c => [c, CAT_SHORT[c]])];
-  show("stock", `<section class="screen">${appbar("স্টক")}
+  show("stock", `<section class="screen with-tabs">${appbar("স্টক", null)}
     <div class="tabs4" role="group" aria-label="ক্যাটাগরি">${tabs.map(([k, l]) => `<button type="button" data-act="tab" data-v="${k}" aria-pressed="${k === stockTab}">${l}</button>`).join("")}</div>
-    ${all.length ? secs : `<div class="empty">এখনো কোনো স্টক নেই।<br>হোম থেকে 'স্টক যোগ' করুন।</div>`}
-    <div style="height:24px"></div></section>`);
+    ${all.length ? secs : `<div class="empty">এখনো কোনো স্টক নেই।<br>নিচের + চেপে 'স্টক যোগ' করুন।</div>`}
+    <div style="height:24px"></div></section>${tabbar("stock")}`);
+  bindTabbar();
   actions.tab = el => { stockTab = el.dataset.v; stockScreen(); };
 }
 
@@ -650,11 +672,8 @@ function historyScreen() {
   }
   const allItems = [...new Set([...items(), ...entries.map(e => e.item)])];
   const ranges = [["today", "আজ"], ["week", "এই সপ্তাহ"], ["month", "এই মাস"], ["all", "সব সময়"], ["custom", "তারিখ"]];
-  const row = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}">${badge(e.cat, true)}
-    <div class="mid"><div class="t">${esc(e.item)}<span class="tag ${e.type}">${TYPE_NAME[e.type]}</span></div>
-      <div class="muted-sm">${toBn(e.pieces)} পিস · ${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}</div></div>
-    <div class="right"><div style="font-weight:600">${e.type === "out" ? "−" : "+"}${toBn(e.pieces)}</div><div class="muted-sm">${fmtTime(e.at)}</div></div></a>`;
-  show("history", `<section class="screen">${appbar("হিসাব")}
+  const row = entryRow;
+  show("history", `<section class="screen with-tabs">${appbar("হিসাব", null)}
     <div class="pills" role="group" aria-label="সময়">${ranges.map(([k, l]) => `<button type="button" class="pill" data-act="hRange" data-v="${k}" aria-pressed="${k === hist.range}">${l}</button>`).join("")}</div>
     ${hist.range === "custom" ? `<div class="dates"><label>থেকে<input type="date" data-in="hFrom" value="${esc(hist.from)}"></label><label>পর্যন্ত<input type="date" data-in="hTo" value="${esc(hist.to)}"></label></div>` : ""}
     <div class="seg3" role="group" aria-label="ধরন">${[["all", "সব"], ["in", "যোগ"], ["out", "বিক্রি"]].map(([k, l]) => `<button type="button" data-act="hType" data-v="${k}" aria-pressed="${k === hist.type}">${l}</button>`).join("")}</div>
@@ -667,7 +686,8 @@ function historyScreen() {
       <div><div class="muted-sm">মোট বিক্রি</div><div class="n">−${toBn(s.outPieces)} পিস</div><div class="muted-sm">${s.priced ? fmtTaka(s.outPrice) : W(s.outMg)[0]}</div></div>
     </div>
     ${groups.length ? groups.map(g => `<div class="group"><div class="group-h">${dayLabel(g.d)}</div>${g.rows.map(row).join("")}</div>`).join("") : `<div class="empty">এই সময়ে কোনো এন্ট্রি নেই</div>`}
-    <div style="height:24px"></div></section>`);
+    <div style="height:24px"></div></section>${tabbar("history")}`);
+  bindTabbar();
   actions.hRange = el => { hist.range = el.dataset.v; historyScreen(); };
   actions.hType = el => { hist.type = el.dataset.v; historyScreen(); };
   inputs.hItem = (el, e) => { if (e.type === "change") { hist.item = el.value; historyScreen(); } };
@@ -714,7 +734,7 @@ function detailScreen(id) {
 // ===== Settings =====
 function settingsScreen() {
   const seg = (act, opts, on) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === on}">${l}</button>`).join("")}</div>`;
-  show("settings", `<section class="screen">${appbar("সেটিংস")}
+  show("settings", `<section class="screen with-tabs">${appbar("সেটিংস", null)}
     <div class="set-sec"><div class="set-h">দোকান</div>
       <button type="button" class="set-row tap" data-act="shop"><span>দোকানের নাম</span><span class="sub" style="display:flex;align-items:center;gap:4px">${esc(profile.shopName)}${svg("chev", 18, 1.8)}</span></button></div>
     <div class="set-sec"><div class="set-h">জিনিসের তালিকা</div>
@@ -728,7 +748,8 @@ function settingsScreen() {
       <div class="set-row"><span>নিজে থেকে লক</span>${seg("lockMin", LOCK_CHOICES.map(m => [String(m), `${toBn(m)} মি.`]), String(profile.lockMinutes || 5))}</div></div>
     <div style="margin:28px 20px 8px"><button type="button" class="btn ghost sm" style="color:var(--danger)" data-act="logout">${svg("out", 20, 1.8)}লগ আউট</button></div>
     <div class="muted-sm" style="text-align:center;margin:0 20px 28px">${esc(user.email || "")}</div>
-  </section>`);
+  </section>${tabbar("settings")}`);
+  bindTabbar();
   const save = async (data, okMsg) => {
     if (!needNet()) return false;
     try { await withTimeout(updateDoc(userDoc(), data), SAVE_TIMEOUT); if (okMsg) toast(okMsg); return true; }
