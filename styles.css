@@ -1,3 +1,8 @@
+/* Bangla digits (০-৯, ৳) from Noto Sans Bengali: Hind Siliguri's small ১ reads badly. Subset files in fonts/, OFL. */
+@font-face { font-family: "BnDigits"; src: url("fonts/bn-digits-400.woff2") format("woff2"); font-weight: 100 500; font-display: swap; unicode-range: U+09E6-09EF, U+09F3; }
+@font-face { font-family: "BnDigits"; src: url("fonts/bn-digits-600.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+09E6-09EF, U+09F3; }
+@font-face { font-family: "BnDigits"; src: url("fonts/bn-digits-700.woff2") format("woff2"); font-weight: 700 900; font-display: swap; unicode-range: U+09E6-09EF, U+09F3; }
+
 :root, [data-theme="light"] {
   --bg: #FFFDF9; --surf: #FFFFFF; --tx: #1A1712; --sub: #6B6256;
   --line: rgba(140,106,31,0.22); --line2: #D9CFBD;
@@ -17,12 +22,12 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--tx); }
-body { font-family: "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
+body { font-family: "BnDigits", "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
 [hidden] { display: none !important; }
-.serif, h1, h2 { font-family: "Noto Serif Bengali", serif; font-weight: 600; }
+.serif, h1, h2 { font-family: "BnDigits", "Noto Serif Bengali", serif; font-weight: 600; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 .app { max-width: 480px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; }
