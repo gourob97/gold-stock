@@ -487,7 +487,7 @@ async function saveEntry(f, type) {
 function entryScreen(type) {
   const f = makeForm(type);
   const out = type === "out";
-  show(out ? "sale" : "add", `<section class="screen">${appbar(out ? "বিক্রি" : "মাল যোগ")}${f.html}
+  show(out ? "sale" : "add", `<section class="screen">${appbar(out ? "বিক্রি" : "স্টক যোগ")}${f.html}
     <div class="footer">
       <button type="button" class="btn primary needs-net" data-act="save">${out ? "বিক্রি সেভ করুন" : "সেভ করুন"}</button>
       ${out ? "" : `<button type="button" class="btn outline sm needs-net" data-act="saveMore">সেভ করে আরেকটা</button>`}
@@ -539,7 +539,7 @@ function setupScreen() {
   };
   actions.rmDraft = el => { drafts.splice(Number(el.dataset.i), 1); saveDrafts(); redraw(); };
   actions.skip = async () => {
-    const ok = await confirmSheet({ title: "শুরুর স্টক পরে দেবেন?", body: drafts.length ? "তালিকায় যা যোগ করেছেন তা সেভ হবে না।" : "পরে 'মাল যোগ' দিয়ে স্টক দিতে পারবেন।", ok: "হ্যাঁ, পরে" });
+    const ok = await confirmSheet({ title: "শুরুর স্টক পরে দেবেন?", body: drafts.length ? "তালিকায় যা যোগ করেছেন তা সেভ হবে না।" : "পরে 'স্টক যোগ' দিয়ে দিতে পারবেন।", ok: "হ্যাঁ, পরে" });
     if (!ok || !needNet()) return;
     try { await withTimeout(updateDoc(userDoc(), { setupDone: true }), SAVE_TIMEOUT); profile.setupDone = true; drafts = []; saveDrafts(); go("#home"); }
     catch (e) { toast("সেভ হয়নি — আবার চেষ্টা করুন", true); }
@@ -579,7 +579,7 @@ function homeScreen() {
       <a class="icon-btn ring" href="#settings" aria-label="সেটিংস">${svg("gear", 20, 1.6)}</a>
     </div>
     <div class="tiles">
-      <a class="tile add" href="#add"><span>${svg("plus", 26, 2)}</span>মাল যোগ</a>
+      <a class="tile add" href="#add"><span>${svg("plus", 26, 2)}</span>স্টক যোগ</a>
       <a class="tile sale" href="#sale"><span>${svg("cart", 24, 1.8)}</span>বিক্রি</a>
     </div>
     ${saved ? `<div class="saved" role="status"><span class="ck">${svg("check", 16, 2.2)}</span>
@@ -623,7 +623,7 @@ function stockScreen() {
   const tabs = [["all", "সব"], ...CATS.map(c => [c, CAT_SHORT[c]])];
   show("stock", `<section class="screen">${appbar("স্টক")}
     <div class="tabs4" role="group" aria-label="ক্যাটাগরি">${tabs.map(([k, l]) => `<button type="button" data-act="tab" data-v="${k}" aria-pressed="${k === stockTab}">${l}</button>`).join("")}</div>
-    ${all.length ? secs : `<div class="empty">এখনো কোনো স্টক নেই।<br>হোম থেকে 'মাল যোগ' করুন।</div>`}
+    ${all.length ? secs : `<div class="empty">এখনো কোনো স্টক নেই।<br>হোম থেকে 'স্টক যোগ' করুন।</div>`}
     <div style="height:24px"></div></section>`);
   actions.tab = el => { stockTab = el.dataset.v; stockScreen(); };
 }

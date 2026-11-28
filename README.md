@@ -5,7 +5,7 @@ Vanilla JS PWA on GitHub Pages, Firebase Auth (Google) + Firestore. Same setup a
 
 ## What it does
 - **শুরুর স্টক:** first-run bulk entry of the stock already in the shop.
-- **মাল যোগ / বিক্রি:** item × category (২২K, ২১K, দেশি), pieces and weight (ভরি-আনা-রতি-পয়েন্ট or grams). Sales also record the total price, and can't take more than the bucket holds.
+- **স্টক যোগ / বিক্রি:** item × category (২২K, ২১K, দেশি), pieces and weight (ভরি-আনা-রতি-পয়েন্ট or grams). Sales also record the total price, and can't take more than the bucket holds.
 - **স্টক:** worked out from the entries, never stored.
 - **হিসাব:** filter by date, type, item and category, with totals. Entries can be deleted with confirmation; a delete that would push stock below zero is blocked.
 - **PIN lock:** a 4-digit PIN after Google login, auto-lock after 1/5/15 idle minutes, 5 wrong tries = 5-minute wait, and "PIN ভুলে গেছেন?" re-checks the Google account.
