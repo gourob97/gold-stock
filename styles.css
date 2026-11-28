@@ -80,7 +80,11 @@ a { color: inherit; }
 .badge.sm.cdeshi { font-size: 14px; }
 
 /* forms */
-.form { padding: 18px 20px 8px; display: flex; flex-direction: column; gap: 16px; }
+.form { padding: 18px 20px 8px; display: flex; flex-direction: column; gap: 24px; }
+/* Hierarchy: a section holds groups; a group is a label and its control, kept close */
+.fsec { display: flex; flex-direction: column; gap: 22px; }
+.fsec + .fsec { border-top: 1px solid var(--line); padding-top: 22px; }
+.fgrp { display: flex; flex-direction: column; gap: 10px; }
 .lab { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; color: var(--sub); letter-spacing: 0.3px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { min-height: 46px; padding: 0 18px; border-radius: 23px; font-size: 16px; border: 1.5px solid var(--line2); background: transparent; }
@@ -88,8 +92,7 @@ a { color: inherit; }
 .chip.new { border-style: dashed; border-color: var(--gt); color: var(--gt); font-weight: 600; }
 .cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .catbtn { height: 84px; border-radius: 14px; border: 1.5px solid var(--line2); background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 14px; }
-.catbtn[aria-pressed="true"] { border: 2px solid var(--gold); background: var(--gold); color: var(--onG); font-weight: 700; }
-.catbtn[aria-pressed="true"] .badge { background: var(--onG); color: var(--gold); border-color: var(--onG); }
+.catbtn[aria-pressed="true"] { border: 2px solid var(--gold); background: var(--tint); color: var(--tx); font-weight: 700; }
 .stepper { display: flex; align-items: center; justify-content: space-between; }
 .stepper .ctl { display: flex; align-items: center; gap: 14px; }
 .round { width: 48px; height: 48px; border-radius: 24px; border: 1.5px solid var(--line2); background: transparent; display: flex; align-items: center; justify-content: center; }
@@ -110,6 +113,9 @@ a { color: inherit; }
 .info.tint { background: var(--tint); }
 .info.err { border-color: var(--danger); color: var(--danger); }
 .info b { font-weight: 600; text-align: right; }
+.info.result { border: 1.5px solid var(--gold); padding: 14px 16px; }
+.info.result b { font-weight: 700; }
+.form .seg button[aria-pressed="true"] { background: var(--tint); color: var(--tx); box-shadow: inset 0 0 0 1.5px var(--gold); }
 .footer { margin-top: auto; position: sticky; bottom: 0; background: var(--bg); padding: 14px 20px 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 
 /* buttons */
@@ -245,13 +251,13 @@ dialog::backdrop { background: var(--scrim); }
 .tb-n { font-size: 28px; font-weight: 700; line-height: 1.1; }
 .tb.in .tb-n { color: var(--gt); }
 .today2.sm .tb { padding: 12px; gap: 10px; } .today2.sm .tb-n { font-size: 22px; }
-.lab-t { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.lab-t { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: var(--tx); letter-spacing: 0; }
 .lab-ic { color: var(--gt); display: flex; }
 .itiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 8px; }
 .itile { min-height: 78px; border-radius: 16px; border: 1.5px solid var(--line2); background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px 2px; color: var(--gt); }
 .itile span { color: var(--tx); font-size: 13px; line-height: 1.2; text-align: center; }
-.itile[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: var(--onG); }
-.itile[aria-pressed="true"] span { color: var(--onG); font-weight: 700; }
+.itile[aria-pressed="true"] { background: var(--tint); border: 2px solid var(--gold); color: var(--gt); }
+.itile[aria-pressed="true"] span { color: var(--tx); font-weight: 700; }
 .itile.new { border-style: dashed; border-color: var(--gt); }
 .itile.new span { color: var(--gt); font-weight: 600; }
 .itile:disabled { opacity: 0.35; cursor: not-allowed; }

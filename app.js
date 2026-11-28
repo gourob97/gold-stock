@@ -600,22 +600,28 @@ function makeForm(mode) {
   const PADATTR = 'readonly inputmode="none" autocomplete="off" data-act="padOpen"';
   const wbox = (k, label) => `<label><input class="field" data-in="fPart" data-k="${k}" data-pad="${k}" ${PADATTR} placeholder="০" aria-label="${label}">${label}</label>`;
 
+  // Three parts: what (item, category, count), how much (weight, price), then the result.
+  // Each label sits close to its own control, with more room between groups.
   const html = `<div class="form">
-    <div class="lab">${labT("gem", "জিনিস")}</div><div class="itiles" id="fChips">${chipsHtml()}</div>
-    <div class="lab">${labT("coins", "ক্যাটাগরি")}</div>
-    <div class="cats">${CATS.map(c => `<button type="button" class="catbtn" data-act="fCat" data-v="${c}" aria-pressed="${c === s.cat}">${badge(c, true)}<span>${CAT_NAME[c]}</span></button>`).join("")}</div>
-    ${out ? `<div class="info" id="fHave"></div>` : ""}
-    <div class="stepper"><div class="lab">${labT("hash", '<span id="fCountLab">পিস</span>')}</div><div class="ctl">
-      <button type="button" class="round" data-act="fStep" data-v="-1" aria-label="একটা কম">${svg("minus", 20, 2)}</button>
-      <div class="count" id="fPieces" aria-live="polite"></div>
-      <button type="button" class="round" data-act="fStep" data-v="1" aria-label="একটা বেশি">${svg("plus", 20, 2)}</button></div></div>
-    <div class="lab">${labT("scale", out ? "বিক্রির ওজন" : mode === "opening" ? "মোট ওজন" : "ওজন")}<div class="seg" role="group" aria-label="ওজনের একক">
-      <button type="button" data-act="fUnit" data-v="vori">ভরি</button><button type="button" data-act="fUnit" data-v="gram">গ্রাম</button></div></div>
-    <div class="wboxes" id="fVori">${wbox("vori", "ভরি")}${wbox("ana", "আনা")}${wbox("rati", "রতি")}${wbox("point", "পয়েন্ট")}</div>
-    <div id="fGram"><input class="field left" data-in="fGram" data-pad="gram" ${PADATTR} placeholder="০.০০ গ্রাম" aria-label="ওজন গ্রামে"></div>
-    <div class="muted-sm" id="fEq"></div>
-    ${out ? `<label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">${labT("taka", "দাম (মোট)")}<span class="money"><span>৳</span><input data-in="fPrice" data-pad="price" ${PADATTR} placeholder="০" aria-label="মোট দাম টাকায়"></span></label>` : ""}
-    ${mode !== "opening" ? `<div class="info tint" id="fAfter"></div>` : ""}
+    <div class="fsec">
+      <div class="fgrp"><div class="lab">${labT("gem", "জিনিস")}</div><div class="itiles" id="fChips">${chipsHtml()}</div></div>
+      <div class="fgrp"><div class="lab">${labT("coins", "ক্যাটাগরি")}</div>
+        <div class="cats">${CATS.map(c => `<button type="button" class="catbtn" data-act="fCat" data-v="${c}" aria-pressed="${c === s.cat}">${badge(c, true)}<span>${CAT_NAME[c]}</span></button>`).join("")}</div>
+        ${out ? `<div class="info" id="fHave"></div>` : ""}</div>
+      <div class="stepper"><div class="lab">${labT("hash", '<span id="fCountLab">পিস</span>')}</div><div class="ctl">
+        <button type="button" class="round" data-act="fStep" data-v="-1" aria-label="একটা কম">${svg("minus", 20, 2)}</button>
+        <div class="count" id="fPieces" aria-live="polite"></div>
+        <button type="button" class="round" data-act="fStep" data-v="1" aria-label="একটা বেশি">${svg("plus", 20, 2)}</button></div></div>
+    </div>
+    <div class="fsec">
+      <div class="fgrp"><div class="lab">${labT("scale", out ? "বিক্রির ওজন" : mode === "opening" ? "মোট ওজন" : "ওজন")}<div class="seg" role="group" aria-label="ওজনের একক">
+        <button type="button" data-act="fUnit" data-v="vori">ভরি</button><button type="button" data-act="fUnit" data-v="gram">গ্রাম</button></div></div>
+        <div class="wboxes" id="fVori">${wbox("vori", "ভরি")}${wbox("ana", "আনা")}${wbox("rati", "রতি")}${wbox("point", "পয়েন্ট")}</div>
+        <div id="fGram"><input class="field left" data-in="fGram" data-pad="gram" ${PADATTR} placeholder="০.০০ গ্রাম" aria-label="ওজন গ্রামে"></div>
+        <div class="muted-sm" id="fEq"></div></div>
+      ${out ? `<label class="fgrp"><span class="lab">${labT("taka", "দাম (মোট)")}</span><span class="money"><span>৳</span><input data-in="fPrice" data-pad="price" ${PADATTR} placeholder="০" aria-label="মোট দাম টাকায়"></span></label>` : ""}
+    </div>
+    ${mode !== "opening" ? `<div class="info tint result" id="fAfter"></div>` : ""}
     <div class="info err" id="fErr" role="alert" hidden></div>
   </div>
   <div class="numpad" id="numpad" hidden role="group" aria-label="সংখ্যা লিখুন">
