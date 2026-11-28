@@ -125,6 +125,12 @@ function sheet(html, read = null) {
     body.querySelector("input")?.focus();
   });
 }
+// Every entry delete asks first, showing what goes and how the stock changes
+const confirmEntryDelete = (e, eff, title, ok) => confirmSheet({
+  title, danger: true, ok,
+  body: `${esc(e.item)} · ${CAT_SHORT[e.cat]} · ${toBn(e.pieces)} ${countUnit(e.item)} · ${W(e.mg)[0]} ${TYPE_NAME[e.type]}`,
+  extra: `<div class="info tint"><span class="sub">স্টক বদলাবে</span><b>${toBn(eff.before.pieces)} → ${toBn(eff.after.pieces)} ${countUnit(e.item)}<br>${W(eff.before.mg)[0]} → ${W(eff.after.mg)[0]}</b></div>`
+});
 const confirmSheet = ({ title, body = "", extra = "", ok, danger = false, cancel = "না, থাক" }) => sheet(`
   <h2>${title}</h2>${body ? `<p>${body}</p>` : ""}${extra}
   <button type="button" class="btn ${danger ? "danger" : "primary"}" data-v="ok">${ok}</button>
@@ -889,7 +895,15 @@ function setupScreen() {
     saveDrafts(); redraw(); f.reset();
     toast(`যোগ হয়েছে · ${v.item} · ${CAT_SHORT[v.cat]}`);
   };
-  actions.rmDraft = el => { drafts.splice(Number(el.dataset.i), 1); saveDrafts(); redraw(); };
+  actions.rmDraft = async el => {
+    const i = Number(el.dataset.i), d = drafts[i];
+    if (!d) return;
+    const ok = await confirmSheet({ title: "তালিকা থেকে বাদ দেবেন?", body: `${esc(d.item)} · ${CAT_SHORT[d.cat]} · ${toBn(d.pieces)} ${countUnit(d.item)} · ${W(d.mg)[0]}`, ok: "বাদ দিন", danger: true });
+    // The list may have changed while the sheet was open; remove this same draft, not whatever is now at i
+    const at = drafts.indexOf(d);
+    if (!ok || at < 0) return;
+    drafts.splice(at, 1); saveDrafts(); redraw();
+  };
   actions.skip = async () => {
     const ok = await confirmSheet({ title: "শুরুর স্টক পরে দেবেন?", body: drafts.length ? "তালিকায় যা যোগ করেছেন তা সেভ হবে না।" : "পরে 'স্টক যোগ' দিয়ে দিতে পারবেন।", ok: "হ্যাঁ, পরে" });
     if (!ok || !needNet()) return;
@@ -989,6 +1003,8 @@ function homeScreen() {
     if (!e || !needNet()) return;
     const eff = deleteEffect(entries, e);
     if (eff.error) return alertSheet("বাতিল করা যাবে না", eff.error);
+    if (!await confirmEntryDelete(e, eff, "এই এন্ট্রি বাতিল করবেন?", "হ্যাঁ, বাতিল করুন") || !needNet()) return;
+    if (!entries.some(x => x.id === e.id)) return;
     try { await withTimeout(deleteDoc(doc(entriesCol(), e.id)), SAVE_TIMEOUT); lastSaved = null; toast("বাতিল হয়েছে"); }
     catch (err) { toast("বাতিল হয়নি — আবার চেষ্টা করুন", true); }
   };
@@ -1089,12 +1105,7 @@ function detailScreen(id) {
   actions.del = async () => {
     const eff = deleteEffect(entries, e);
     if (eff.error) return alertSheet("মোছা যাবে না", eff.error);
-    const ok = await confirmSheet({
-      title: "এই এন্ট্রি মুছবেন?", danger: true, ok: "হ্যাঁ, মুছুন",
-      body: `${esc(e.item)} · ${CAT_SHORT[e.cat]} · ${toBn(e.pieces)} ${countUnit(e.item)} · ${W(e.mg)[0]} ${TYPE_NAME[e.type]}`,
-      extra: `<div class="info tint"><span class="sub">স্টক বদলাবে</span><b>${toBn(eff.before.pieces)} → ${toBn(eff.after.pieces)} ${countUnit(e.item)}<br>${W(eff.before.mg)[0]} → ${W(eff.after.mg)[0]}</b></div>`
-    });
-    if (!ok || !needNet()) return;
+    if (!await confirmEntryDelete(e, eff, "এই এন্ট্রি মুছবেন?", "হ্যাঁ, মুছুন") || !needNet()) return;
     try {
       await withTimeout(deleteDoc(doc(entriesCol(), e.id)), SAVE_TIMEOUT);
       if (lastSaved?.id === e.id) lastSaved = null;
