@@ -74,7 +74,7 @@ let lastSync = null;
 let unsubs = [];
 let locked = true;
 let pinFlow = null;     // PIN screen state
-let lastSaved = null;   // { id, text } for the home "সেভ হয়েছে · বাতিল" line
+let lastSaved = null;   // { id, text } of the last entry saved, for the "সেভ হয়েছে" toast
 let online = navigator.onLine;
 let lastActive = Date.now(), hiddenAt = null;
 let screen = null;      // name of the screen on show
@@ -250,8 +250,7 @@ function loginScreen() {
   const inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|; wv\)/.test(navigator.userAgent);
   show("login", `<section class="screen center login">
     <div class="brandmark" aria-hidden="true">স</div>
-    <h1>সোনার স্টক</h1>
-    <p>দোকানের মালিকের Google অ্যাকাউন্ট দিয়ে লগইন করুন।</p>
+    <h1>Gold Stock</h1>
     ${inApp ? `<p class="warn">Facebook বা Messenger-এর ভেতর থেকে লগইন হবে না। লিংকটা Chrome-এ খুলুন।</p>` : ""}
     <button type="button" class="btn primary" data-act="login">Google দিয়ে লগইন</button>
   </section>`);
@@ -285,8 +284,8 @@ function lock() {
 function pinScreen(mode) {
   if (!pinFlow || pinFlow.mode !== mode || screen !== "pin") pinFlow = { mode, step: mode === "set" ? "new" : "check", buf: "", first: "", msg: "", err: false };
   const f = pinFlow;
-  const title = { check: mode === "change" ? "বর্তমান PIN দিন" : "PIN দিন", new: "নতুন PIN দিন", again: "PIN আবার দিন" }[f.step];
-  const hint = f.msg || (f.step === "new" ? `${toBn(PIN_LEN)} সংখ্যার PIN — অ্যাপ খুলতে লাগবে` : f.step === "again" ? "মিলিয়ে দেখতে আরেকবার" : "");
+  const title = { check: mode === "change" ? "বর্তমান PIN দিন" : "PIN দিন", new: "PIN সেট করুন", again: "PIN কনফার্ম করুন" }[f.step];
+  const hint = f.msg;
   const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-act="key" data-k="${n}">${toBn(n)}</button>`).join("")
     + `<button type="button" class="blank" tabindex="-1" aria-hidden="true"></button><button type="button" data-act="key" data-k="0">০</button><button type="button" class="bare" data-act="key" data-k="del" aria-label="মুছুন">${svg("del", 26, 1.8)}</button>`;
   show("pin", `<section class="screen center">
@@ -386,9 +385,8 @@ function newShopScreen() {
       : `<button type="button" class="icon-btn back" data-act="startBack" aria-label="পেছনে" style="position:absolute;top:14px;left:12px">${svg("back", 24, 2)}</button>`}
     <div class="brandmark" aria-hidden="true">স</div>
     <h1>নতুন দোকান</h1>
-    <p>অ্যাপের উপরে এই নাম দেখাবে। পরে সেটিংস থেকে বদলাতে পারবেন।</p>
     <input class="field left" id="shopIn" maxlength="40" placeholder="যেমন: মা জুয়েলার্স" style="max-width:320px" autocomplete="off" value="${esc(keep)}">
-    <button type="button" class="btn primary needs-net" data-act="saveShop">পরের ধাপ</button>
+    <button type="button" class="btn primary needs-net" data-act="saveShop">ঠিক আছে</button>
     ${another ? `<p class="muted-sm" style="max-width:320px">“${esc(shop.shopName)}” থেকেও বের হবেন না — দুটো দোকানই থাকবে, উপরের নাম চেপে বদলাতে পারবেন।</p>` : ""}
   </section>`);
   actions.startBack = () => { startMode = null; render(); };
@@ -417,12 +415,12 @@ function startChoiceScreen() {
   show("newshop", `<section class="screen center login">
     <div class="brandmark" aria-hidden="true">স</div>
     ${shopGone ? `<p class="warn">আপনাকে আগের দোকান থেকে সরানো হয়েছে।</p>` : ""}
-    <h1>আপনি কী করবেন?</h1>
+    <h1>কি করতে চান?</h1>
     <div class="choices">
       <button type="button" class="choice" data-act="startNew"><span class="ch-ic">${svg("store", 28, 1.8)}</span>
-        <span><span class="ch-t">নতুন দোকান খুলুন</span><span class="ch-s">আপনি নিজের দোকানের হিসাব রাখবেন। পরে অংশীদার যোগ করতে পারবেন।</span></span></button>
+        <span><span class="ch-t">নতুন দোকান</span><span class="ch-s">আপনি নিজের দোকানের হিসাব রাখবেন। পরে পার্টনার যোগ করতে পারবেন।</span></span></button>
       <button type="button" class="choice" data-act="startJoin"><span class="ch-ic">${svg("mail", 28, 1.8)}</span>
-        <span><span class="ch-t">অংশীদারের দোকানে যোগ দিন</span><span class="ch-s">দোকান আগেই খোলা আছে, অংশীদার আপনাকে আমন্ত্রণ পাঠাবেন।</span></span></button>
+        <span><span class="ch-t">আগে থেকেই রেজিস্টার করা দোকানে যোগ দিন</span><span class="ch-s">দোকান আগেই খোলা আছে, অংশীদার আপনাকে আমন্ত্রণ পাঠাবেন।</span></span></button>
     </div>
   </section>`);
   actions.startNew = () => { startMode = "new"; render(); };
@@ -443,8 +441,7 @@ function joinWaitScreen() {
       ${typeof navigator.share === "function" ? `<button type="button" class="btn outline sm" data-act="shareEmail">শেয়ার করুন</button>` : `<a class="btn outline sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a>`}
       <button type="button" class="btn outline sm" data-act="copyEmail">কপি করুন</button>
     </div>
-    <div class="waiting" role="status"><div class="spinner sm" aria-hidden="true"></div>আমন্ত্রণের অপেক্ষায়… এলে এখানে নিজে থেকেই দেখাবে।</div>
-    <p class="muted-sm" style="max-width:320px">অন্য Gmail দিয়ে আমন্ত্রণ পাঠালে এখানে আসবে না — তখন সেই Gmail দিয়ে লগইন করুন।</p>
+    <div class="waiting" role="status"><div class="spinner sm" aria-hidden="true"></div>Invitation চেক করা হচ্ছে</div>
     <button type="button" class="linkbtn" data-act="logout">অন্য Gmail দিয়ে লগইন</button>
   </section>`);
   actions.startBack = () => { startMode = null; render(); };
@@ -610,8 +607,8 @@ function makeForm(mode) {
   // Each label sits close to its own control, with more room between groups.
   const html = `<div class="form">
     <div class="fsec">
-      <div class="fgrp"><div class="lab">${labT("gem", "জিনিস")}</div><div class="itiles" id="fChips">${chipsHtml()}</div></div>
-      <div class="fgrp"><div class="lab">${labT("coins", "ক্যাটাগরি")}</div>
+      <div class="fgrp"><div class="lab">${labT("gem", "গহনা")}</div><div class="itiles" id="fChips">${chipsHtml()}</div></div>
+      <div class="fgrp"><div class="lab">${labT("coins", "ধরণ")}</div>
         <div class="cats">${CATS.map(c => `<button type="button" class="catbtn" data-act="fCat" data-v="${c}" aria-pressed="${c === s.cat}">${badge(c, true)}<span>${CAT_NAME[c]}</span></button>`).join("")}</div>
         ${out ? `<div class="info" id="fHave"></div>` : ""}</div>
       <div class="stepper"><div class="lab">${labT("hash", '<span id="fCountLab">পিস</span>')}</div><div class="ctl">
@@ -678,7 +675,7 @@ function makeForm(mode) {
         const left = p === 0 && w > 0 && m > 0 ? `<span class="info-l warn">${svg("box", 20, 1.8)}${u} শেষ, কিন্তু ${W(w)[0]} বাকি</span>` : boxL("বাকি থাকবে");
         $("fAfter").innerHTML = `${left}<b><span class="info-n">${toBn(Math.max(p, 0))}</span> ${u} · ${W(Math.max(w, 0))[0]}</b>`;
       } else {
-        $("fAfter").innerHTML = `${boxL("স্টকে হবে")}<b>${toBn(b.pieces)} → ${toBn(b.pieces + s.pieces)} ${u}<br>${W(b.mg)[0]} → ${W(b.mg + m)[0]}</b>`;
+        $("fAfter").innerHTML = `${boxL("স্টকে হবে")}<b>${toBn(b.pieces)} থেকে ${toBn(b.pieces + s.pieces)} ${u}<br>${W(b.mg)[0]} থেকে ${W(b.mg + m)[0]}</b>`;
       }
     }
     const err = error();
@@ -847,12 +844,12 @@ function entryScreen(type) {
   show(out ? "sale" : "add", `<section class="screen">${appbar(out ? "বিক্রি" : "স্টক যোগ")}${f.html}
     <div class="footer">
       <button type="button" class="btn primary needs-net" data-act="save">${out ? "বিক্রি সেভ করুন" : "সেভ করুন"}</button>
-      ${out ? "" : `<button type="button" class="btn outline sm needs-net" data-act="saveMore">সেভ করে আরেকটা</button>`}
+      ${out ? "" : `<button type="button" class="btn outline sm needs-net" data-act="saveMore">সেভ করুন এবং আরেকটা যোগ করুন</button>`}
     </div></section>`);
   form = f;
   f.bind();
   f.update();
-  actions.save = btn => busy(btn, async () => { if (await saveEntry(f, type)) go("#home"); });
+  actions.save = btn => busy(btn, async () => { if (await saveEntry(f, type)) { go("#home"); toast(`সেভ হয়েছে · ${lastSaved.text}`); } });
   actions.saveMore = btn => busy(btn, async () => { if (await saveEntry(f, type)) { toast(`সেভ হয়েছে · ${lastSaved.text}`); f.reset(); window.scrollTo(0, 0); } });
 }
 
@@ -869,9 +866,9 @@ function setupScreen() {
     : `<div class="empty-state" style="margin:20px 0"><span class="es-ic" style="width:64px;height:64px">${svg("tray", 32, 1.4)}</span><div class="muted-sm">এখনো কিছু যোগ হয়নি</div></div>`;
   show("setup", `<section class="screen">
     <div style="margin:0 20px;padding:20px 0 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:13px;color:var(--gt);font-weight:600;letter-spacing:0.5px">প্রথমবার · একবারই</div><button type="button" class="linkbtn" style="color:var(--sub);font-weight:400" data-act="skip">পরে করব</button></div>
+      <div style="display:flex;justify-content:flex-end;align-items:center"><button type="button" class="linkbtn" style="color:var(--sub);font-weight:400" data-act="skip">পরে করব</button></div>
       <h1 style="margin:0;font-size:26px">শুরুর স্টক</h1>${shopTag()}
-      <p style="margin:0;font-size:15px;color:var(--sub);line-height:1.5">দোকানে এখন যা আছে, একরকম জিনিস একসাথে লিখুন।</p>
+      <p style="margin:0;font-size:15px;color:var(--sub);line-height:1.5">শুরুর স্টক গুলো একসাথে লিখুন</p>
     </div>
     ${f.html.replace('<div class="info err" id="fErr" role="alert" hidden></div>', '<div class="info err" id="fErr" role="alert" hidden></div><button type="button" class="btn outline sm" data-act="addDraft">+ তালিকায় যোগ করুন</button>')}
     <div style="padding:16px 20px 0;display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:18px">যোগ হয়েছে</h2><div class="muted-sm" id="dCount">${toBn(drafts.length)}টা</div></div>
@@ -943,7 +940,7 @@ function tabbar(active) {
 function bindTabbar() {
   actions.switchShop = shopSwitcher;
   actions.plus = async () => {
-    const v = await sheet(`<h2>কী করবেন?</h2>
+    const v = await sheet(`<h2>কি এন্ট্রি করতে চান?</h2>
       <div class="row2">
         <button type="button" class="tile add" data-v="add"><span>${svg("plus", 26, 2)}</span>স্টক যোগ</button>
         <button type="button" class="tile sale" data-v="sale"><span>${svg("cart", 24, 1.8)}</span>বিক্রি</button>
@@ -975,20 +972,14 @@ function homeScreen() {
   const todays = filterEntries(entries, { from, to }).filter(e => e.type !== "opening");
   const t = catTotals(entries);
   const today = summarize(todays);
-  const UNDO_MS = 2 * 60000;
-  const saved = lastSaved && Date.now() - lastSaved.at < UNDO_MS && entries.some(e => e.id === lastSaved.id);
-  if (saved) setTimeout(() => { if (screen === "home") homeScreen(); }, UNDO_MS - (Date.now() - lastSaved.at) + 50);
   show("home", `<section class="screen with-tabs">
     <div class="home-top">
       <div style="min-width:0"><h1 class="shop"><button type="button" class="shop-btn" data-act="switchShop" aria-label="দোকান: ${esc(shop.shopName)} — বদলাতে চাপুন"><span class="shop-nm">${esc(shop.shopName)}</span>${svg("caret", 20, 2.2)}</button></h1>
-        <div class="status">${online ? `<span class="dot"></span>অনলাইন${lastSync ? ` · শেষ আপডেট ${fmtTime(lastSync)}` : ""}` : `<span class="dot off"></span>অফলাইন`}</div></div>
+</div>
     </div>
     <a class="stock-strip" href="#stock" aria-label="স্টক দেখুন">
       ${CATS.map(c => `<span class="ss">${badge(c, true)}<span class="ss-w">${cardWeight(t[c].mg)}</span><span class="ss-n">${svg("box", 14, 1.8)}${toBn(t[c].pieces)}টি</span></span>`).join("")}
     </a>
-    ${saved ? `<div class="saved" role="status"><span class="ck">${svg("check", 16, 2.2)}</span>
-      <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">সেভ হয়েছে</div><div class="muted-sm">${esc(lastSaved.text)}</div></div>
-      <button type="button" class="linkbtn needs-net" data-act="undo">বাতিল</button></div>` : ""}
     ${todays.length ? `<div class="today2">
       <div class="tb in">${dirDot("in", 40)}<div class="tb-t"><div class="tb-n">+${toBn(today.inPieces)}</div><div class="tb-l">আজ যোগ</div><div class="tb-d">${today.inPieces ? W(today.inMg)[0] : "—"}</div></div></div>
       <div class="tb out">${dirDot("out", 40)}<div class="tb-t"><div class="tb-n">−${toBn(today.outPieces)}</div><div class="tb-l">আজ বিক্রি</div><div class="tb-d">${today.priced ? fmtTaka(today.outPrice) : today.outPieces ? W(today.outMg)[0] : "—"}</div></div></div>
@@ -998,16 +989,6 @@ function homeScreen() {
     </div>` : emptyState("আজ এখনো কিছু হয়নি")}
   </section>${tabbar("home")}`);
   bindTabbar();
-  actions.undo = async () => {
-    const e = entries.find(x => x.id === lastSaved?.id);
-    if (!e || !needNet()) return;
-    const eff = deleteEffect(entries, e);
-    if (eff.error) return alertSheet("বাতিল করা যাবে না", eff.error);
-    if (!await confirmEntryDelete(e, eff, "এই এন্ট্রি বাতিল করবেন?", "হ্যাঁ, বাতিল করুন") || !needNet()) return;
-    if (!entries.some(x => x.id === e.id)) return;
-    try { await withTimeout(deleteDoc(doc(entriesCol(), e.id)), SAVE_TIMEOUT); lastSaved = null; toast("বাতিল হয়েছে"); }
-    catch (err) { toast("বাতিল হয়নি — আবার চেষ্টা করুন", true); }
-  };
 }
 
 // ===== Stock =====

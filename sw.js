@@ -1,6 +1,6 @@
 // Network-first app shell: always fresh when online, cached copy only so the app still opens offline
 // (it then shows the offline banner; nothing can be saved). Firebase traffic is never intercepted.
-const CACHE = "gold-stock-v22";
+const CACHE = "gold-stock-v23";
 const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./weight.js", "./stock.js", "./dates.js", "./pin.js", "./icons.js", "./members.js", "./fonts/bn-digits-400.woff2", "./fonts/bn-digits-600.woff2", "./fonts/bn-digits-700.woff2", "./manifest.webmanifest", "./icon.svg", "./icon-192.png"];
 
 self.addEventListener("install", e => {
