@@ -770,7 +770,7 @@ function historyScreen() {
   const row = entryRow;
   const nFilters = (hist.item ? 1 : 0) + (hist.cat ? 1 : 0);
   show("history", `<section class="screen with-tabs">
-    <div class="hist-top"><h1 class="serif" style="margin:0;font-size:22px">হিসাব</h1>
+    <div class="hist-top"><h1>হিসাব</h1>
       <button type="button" class="filter-btn${nFilters ? " on" : ""}" data-act="hFilter" aria-expanded="${histFilterOpen}">${svg("filter", 16, 2)}ফিল্টার${nFilters ? ` (${toBn(nFilters)})` : ""}</button></div>
     <div class="pills" role="group" aria-label="সময়">${ranges.map(([k, l]) => `<button type="button" class="pill" data-act="hRange" data-v="${k}" aria-pressed="${k === hist.range}">${l}</button>`).join("")}</div>
     ${hist.range === "custom" ? `<div class="dates"><label>থেকে<input type="date" data-in="hFrom" value="${esc(hist.from)}"></label><label>পর্যন্ত<input type="date" data-in="hTo" value="${esc(hist.to)}"></label></div>` : ""}
