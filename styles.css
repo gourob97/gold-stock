@@ -8,7 +8,7 @@
   --line: rgba(140,106,31,0.22); --line2: #D9CFBD;
   --gold: #C9A24A; --gt: #8C6A1F; --onG: #1A1712;
   --ok: #1E7A46; --danger: #B42318; --tint: #F4ECDA; --scrim: rgba(26,23,18,0.45);
-  --b21: #7A5E1A; --b21b: #A88A3A; --dbg: #6E4A2E; --db: #6E4A2E; --dt: #FAF7F0;
+  --b21: #5C4510; --b21b: #D9B85C; --b21f: #F3E2A6; --dbg: #6E4A2E; --db: #6E4A2E; --dt: #FAF7F0;
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -16,7 +16,7 @@
   --line: rgba(201,162,74,0.28); --line2: #3A342C;
   --gold: #C9A24A; --gt: #C9A24A; --onG: #1A1712;
   --ok: #6FCF97; --danger: #F97066; --tint: #2A2317; --scrim: rgba(0,0,0,0.6);
-  --b21: #E6CF8F; --b21b: #E6CF8F; --dbg: #6E4A2E; --db: #A8774F; --dt: #F3EDE2;
+  --b21: #1A1712; --b21b: #E6CF8F; --b21f: #E6CF8F; --dbg: #6E4A2E; --db: #A8774F; --dt: #F3EDE2;
   color-scheme: dark;
 }
 
@@ -75,7 +75,7 @@ a { color: inherit; }
 .badge { width: 62px; height: 34px; border-radius: 17px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 18px; font-weight: 700; border: 1.5px solid; }
 .badge.sm { width: 52px; height: 30px; border-radius: 15px; font-size: 16px; }
 .badge.c22 { background: var(--gold); color: var(--onG); border-color: var(--gold); }
-.badge.c21 { background: transparent; color: var(--b21); border-color: var(--b21b); }
+.badge.c21 { background: var(--b21f); color: var(--b21); border-color: var(--b21b); }
 .badge.cdeshi { background: var(--dbg); color: var(--dt); border-color: var(--db); font-size: 15px; }
 .badge.sm.cdeshi { font-size: 14px; }
 
