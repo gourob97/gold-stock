@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bucket, catTotals, checkSale, checkAdd, deleteEffect, summarize, filterEntries } from "../stock.js";
+import { countUnit, bucket, catTotals, checkSale, checkAdd, deleteEffect, summarize, filterEntries } from "../stock.js";
 
 const d = s => new Date(s);
 const E = [
@@ -53,4 +53,12 @@ test("summary and filters", () => {
   assert.deepEqual(filterEntries(E, { item: "চুড়ি" }).map(e => e.id), ["b"]);
   const s = summarize(today);
   assert.deepEqual(s, { inPieces: 2, inMg: 11664, outPieces: 1, outMg: 8000, outPrice: 20000, priced: 1 });
+});
+
+test("earrings are counted in pairs", () => {
+  assert.equal(countUnit("কানের দুল"), "জোড়া");
+  assert.equal(countUnit("আংটি"), "পিস");
+  const ear = [{ type: "in", item: "কানের দুল", cat: "22", pieces: 2, mg: 4000, at: new Date() }];
+  assert.equal(checkSale(ear, { cat: "22", item: "কানের দুল", pieces: 3, mg: 1000 }), "স্টকে এত জোড়া নেই");
+  assert.equal(checkAdd({ item: "কানের দুল", pieces: 0, mg: 1 }), "কমপক্ষে ১ জোড়া দিন");
 });

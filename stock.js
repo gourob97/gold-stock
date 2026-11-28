@@ -6,6 +6,10 @@ export const CAT_SHORT = { "22": "২২K", "21": "২১K", deshi: "দেশ�
 export const CAT_NAME = { "22": "২২ ক্যারেট", "21": "২১ ক্যারেট", deshi: "দেশি" };
 export const TYPE_NAME = { opening: "শুরুর স্টক", in: "যোগ", out: "বিক্রি" };
 
+// What one unit of an item is called. Earrings are counted in pairs.
+const PAIR_ITEMS = new Set(["কানের দুল"]);
+export const countUnit = item => (PAIR_ITEMS.has(item) ? "জোড়া" : "পিস");
+
 const sign = e => (e.type === "out" ? -1 : 1);
 const key = (cat, item) => `${cat}|${item}`;
 
@@ -38,18 +42,19 @@ export function catTotals(entries) {
 // Why a sale can't be saved, or null if it can.
 export function checkSale(entries, { cat, item, pieces, mg }) {
   if (!item) return "জিনিস বাছুন";
-  if (!(pieces >= 1)) return "কমপক্ষে ১ পিস দিন";
+  const u = countUnit(item);
+  if (!(pieces >= 1)) return `কমপক্ষে ১ ${u} দিন`;
   if (!(mg > 0)) return "ওজন দিন";
   const b = bucket(entries, cat, item);
   if (b.pieces <= 0) return "এই জিনিস স্টকে নেই";
-  if (pieces > b.pieces) return "স্টকে এত পিস নেই";
+  if (pieces > b.pieces) return `স্টকে এত ${u} নেই`;
   if (mg > b.mg) return "স্টকে এত ওজন নেই";
   return null;
 }
 
 export function checkAdd({ item, pieces, mg }) {
   if (!item) return "জিনিস বাছুন";
-  if (!(pieces >= 1)) return "কমপক্ষে ১ পিস দিন";
+  if (!(pieces >= 1)) return `কমপক্ষে ১ ${countUnit(item)} দিন`;
   if (!(mg > 0)) return "ওজন দিন";
   return null;
 }

@@ -5,7 +5,7 @@ import {
   serverTimestamp, Timestamp, arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { toBn, cleanNum, num, partsToMg, gramsToMg, mgToParts, fmtVori, fmtGram, fmtWeight, fmtTaka } from "./weight.js";
-import { CATS, CAT_BADGE, CAT_SHORT, CAT_NAME, TYPE_NAME, buckets, bucket, catTotals, checkSale, checkAdd, deleteEffect, summarize, filterEntries } from "./stock.js";
+import { CATS, CAT_BADGE, CAT_SHORT, CAT_NAME, TYPE_NAME, countUnit, buckets, bucket, catTotals, checkSale, checkAdd, deleteEffect, summarize, filterEntries } from "./stock.js";
 import { fmtTime, fmtWeekday, dayLabel, dayKey, range, startOfDay, addDays } from "./dates.js";
 import { PIN_LEN, hashPin, verifyPin, afterTry, lockedFor } from "./pin.js";
 
@@ -354,10 +354,10 @@ function makeForm(mode) {
     <div class="lab">ক্যাটাগরি</div>
     <div class="cats">${CATS.map(c => `<button type="button" class="catbtn" data-act="fCat" data-v="${c}" aria-pressed="${c === s.cat}">${badge(c, true)}<span>${CAT_NAME[c]}</span></button>`).join("")}</div>
     ${out ? `<div class="info" id="fHave"></div>` : ""}
-    <div class="stepper"><div class="lab">পিস</div><div class="ctl">
-      <button type="button" class="round" data-act="fStep" data-v="-1" aria-label="এক পিস কম">${svg("minus", 20, 2)}</button>
+    <div class="stepper"><div class="lab" id="fCountLab">পিস</div><div class="ctl">
+      <button type="button" class="round" data-act="fStep" data-v="-1" aria-label="একটা কম">${svg("minus", 20, 2)}</button>
       <div class="count" id="fPieces" aria-live="polite"></div>
-      <button type="button" class="round" data-act="fStep" data-v="1" aria-label="এক পিস বেশি">${svg("plus", 20, 2)}</button></div></div>
+      <button type="button" class="round" data-act="fStep" data-v="1" aria-label="একটা বেশি">${svg("plus", 20, 2)}</button></div></div>
     <div class="lab">${out ? "বিক্রির ওজন" : mode === "opening" ? "মোট ওজন" : "ওজন"}<div class="seg" role="group" aria-label="ওজনের একক">
       <button type="button" data-act="fUnit" data-v="vori">ভরি</button><button type="button" data-act="fUnit" data-v="gram">গ্রাম</button></div></div>
     <div class="wboxes" id="fVori">${wbox("vori", "ভরি")}${wbox("ana", "আনা")}${wbox("rati", "রতি")}${wbox("point", "পয়েন্ট")}</div>
@@ -384,6 +384,8 @@ function makeForm(mode) {
     document.querySelectorAll('[data-act="fItem"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.item));
     document.querySelectorAll('[data-act="fCat"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.cat));
     document.querySelectorAll('[data-act="fUnit"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.unit));
+    const u = countUnit(s.item);
+    $("fCountLab").textContent = u;
     $("fPieces").textContent = toBn(s.pieces);
     $("fVori").hidden = s.unit !== "vori";
     $("fGram").hidden = s.unit !== "gram";
@@ -391,14 +393,14 @@ function makeForm(mode) {
     $("fEq").textContent = m ? (s.unit === "vori" ? `= ${fmtGram(m)}` : `= ${fmtVori(m, { points: true })}`) : "";
     const b = bucket(entries, s.cat, s.item);
     const tag = `${esc(s.item)} · ${CAT_SHORT[s.cat]}`;
-    if (out) $("fHave").innerHTML = `<span class="sub">স্টকে আছে · ${tag}</span><b>${toBn(b.pieces)} পিস · ${W(b.mg)[0]}</b>`;
+    if (out) $("fHave").innerHTML = `<span class="sub">স্টকে আছে · ${tag}</span><b>${toBn(b.pieces)} ${u} · ${W(b.mg)[0]}</b>`;
     if ($("fAfter")) {
       if (out) {
         const p = b.pieces - s.pieces, w = b.mg - m;
-        const left = p === 0 && w > 0 && m > 0 ? `<span class="warn">পিস শেষ, কিন্তু ${W(w)[0]} বাকি থাকবে</span>` : `<span class="sub">বাকি থাকবে</span>`;
-        $("fAfter").innerHTML = `${left}<b>${toBn(Math.max(p, 0))} পিস · ${W(Math.max(w, 0))[0]}</b>`;
+        const left = p === 0 && w > 0 && m > 0 ? `<span class="warn">${u} শেষ, কিন্তু ${W(w)[0]} বাকি থাকবে</span>` : `<span class="sub">বাকি থাকবে</span>`;
+        $("fAfter").innerHTML = `${left}<b>${toBn(Math.max(p, 0))} ${u} · ${W(Math.max(w, 0))[0]}</b>`;
       } else {
-        $("fAfter").innerHTML = `<span class="sub">স্টকে হবে · ${tag}</span><b>${toBn(b.pieces)} → ${toBn(b.pieces + s.pieces)} পিস<br>${W(b.mg)[0]} → ${W(b.mg + m)[0]}</b>`;
+        $("fAfter").innerHTML = `<span class="sub">স্টকে হবে · ${tag}</span><b>${toBn(b.pieces)} → ${toBn(b.pieces + s.pieces)} ${u}<br>${W(b.mg)[0]} → ${W(b.mg + m)[0]}</b>`;
       }
     }
     const err = error();
@@ -478,7 +480,7 @@ async function saveEntry(f, type) {
     await withTimeout(setDoc(f.pending.ref, data), SAVE_TIMEOUT);
     const id = f.pending.ref.id;
     f.pending = null;
-    lastSaved = { id, text: `${v.item} · ${CAT_SHORT[v.cat]} · ${toBn(v.pieces)} পিস ${type === "out" ? "বিক্রি" : "যোগ"}` };
+    lastSaved = { id, text: `${v.item} · ${CAT_SHORT[v.cat]} · ${toBn(v.pieces)} ${countUnit(v.item)} ${type === "out" ? "বিক্রি" : "যোগ"}` };
     return id;
   } catch (e) {
     toast(e.message === "timeout" ? "সেভ নিশ্চিত হয়নি — ইন্টারনেট দেখে আবার চাপুন" : "সেভ হয়নি — আবার চেষ্টা করুন", true);
@@ -507,7 +509,7 @@ function saveDrafts() { try { localStorage.setItem("setupDrafts", JSON.stringify
 
 function setupScreen() {
   const f = makeForm("opening");
-  const listHtml = () => drafts.length ? drafts.map((d, i) => `<div class="irow">${badge(d.cat, true)}<div class="mid"><div class="t">${esc(d.item)}</div><div class="muted-sm">${toBn(d.pieces)} পিস</div></div>
+  const listHtml = () => drafts.length ? drafts.map((d, i) => `<div class="irow">${badge(d.cat, true)}<div class="mid"><div class="t">${esc(d.item)}</div><div class="muted-sm">${toBn(d.pieces)} ${countUnit(d.item)}</div></div>
       <div class="right"><div style="font-weight:600">${W(d.mg)[0]}</div><div class="muted-sm">${W(d.mg)[1]}</div></div>
       <button type="button" class="icon-btn" data-act="rmDraft" data-i="${i}" aria-label="${esc(d.item)} বাদ দিন">${svg("x", 18, 2)}</button></div>`).join("")
     : `<div class="empty" style="margin:20px 0">এখনো কিছু যোগ হয়নি</div>`;
@@ -590,7 +592,7 @@ function bindTabbar() {
 // One entry in a list (home and history)
 const entryRow = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}">${badge(e.cat, true)}
     <div class="mid"><div class="t">${esc(e.item)}<span class="tag ${e.type}">${TYPE_NAME[e.type]}</span></div>
-      <div class="muted-sm">${toBn(e.pieces)} পিস · ${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}</div></div>
+      <div class="muted-sm">${toBn(e.pieces)} ${countUnit(e.item)} · ${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}</div></div>
     <div class="right"><div style="font-weight:600">${e.type === "out" ? "−" : "+"}${toBn(e.pieces)}</div><div class="muted-sm">${fmtTime(e.at)}</div></div></a>`;
 
 // ===== Home =====
@@ -608,8 +610,8 @@ function homeScreen() {
       <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">সেভ হয়েছে</div><div class="muted-sm">${esc(lastSaved.text)}</div></div>
       <button type="button" class="linkbtn needs-net" data-act="undo">বাতিল</button></div>` : ""}
     <div class="summary">
-      <div><div class="muted-sm">আজ যোগ</div><div class="n" style="color:var(--gt)">+${toBn(today.inPieces)} পিস</div><div class="muted-sm">${W(today.inMg)[0]}</div></div>
-      <div><div class="muted-sm">আজ বিক্রি</div><div class="n">−${toBn(today.outPieces)} পিস</div><div class="muted-sm">${today.priced ? fmtTaka(today.outPrice) : W(today.outMg)[0]}</div></div>
+      <div><div class="muted-sm">আজ যোগ</div><div class="n" style="color:var(--gt)">+${toBn(today.inPieces)}টি</div><div class="muted-sm">${W(today.inMg)[0]}</div></div>
+      <div><div class="muted-sm">আজ বিক্রি</div><div class="n">−${toBn(today.outPieces)}টি</div><div class="muted-sm">${today.priced ? fmtTaka(today.outPrice) : W(today.outMg)[0]}</div></div>
     </div>
     <div class="group"><div class="group-h"><span class="serif" style="font-size:18px;color:var(--tx)">আজকের এন্ট্রি</span>${todays.length ? `<a href="#history" class="gold-link" style="text-decoration:none">সব হিসাব${svg("chev", 16, 2)}</a>` : ""}</div>
       ${todays.length ? todays.map(entryRow).join("") : `<div class="empty" style="margin:28px 0">আজ এখনো কোনো এন্ট্রি নেই।<br>নিচের <b style="color:var(--gt)">+</b> চেপে স্টক যোগ বা বিক্রি করুন।</div>`}
@@ -635,9 +637,9 @@ function stockScreen() {
   const secs = cats.map(c => {
     const rows = all.filter(b => b.cat === c).sort((a, b) => pos(a.item) - pos(b.item) || a.item.localeCompare(b.item));
     const p = rows.reduce((n, b) => n + b.pieces, 0), mg = rows.reduce((n, b) => n + b.mg, 0);
-    return `<div class="cat-sec"><div class="head"><h2>${CAT_NAME[c]}</h2><div class="muted-sm">${toBn(p)} পিস · ${W(mg)[0]}</div></div>
+    return `<div class="cat-sec"><div class="head"><h2>${CAT_NAME[c]}</h2><div class="muted-sm">${toBn(p)}টি · ${W(mg)[0]}</div></div>
       ${rows.length ? rows.map(b => `<div class="irow">${badge(c, true)}<div class="mid"><div class="t">${esc(b.item)}</div>
-        <div class="muted-sm${b.pieces <= 0 ? " warn" : ""}">${b.pieces <= 0 ? "পিস শেষ · ওজন বাকি" : `${toBn(b.pieces)} পিস`}</div></div>
+        <div class="muted-sm${b.pieces <= 0 ? " warn" : ""}">${b.pieces <= 0 ? `${countUnit(b.item)} শেষ · ওজন বাকি` : `${toBn(b.pieces)} ${countUnit(b.item)}`}</div></div>
         <div class="right"><div style="font-weight:600">${W(b.mg)[0]}</div><div class="muted-sm">${W(b.mg)[1]}</div></div></div>`).join("")
       : `<div class="muted-sm" style="padding:14px 0">কিছু নেই</div>`}</div>`;
   }).join("");
@@ -682,8 +684,8 @@ function historyScreen() {
       <select data-in="hCat" aria-label="ক্যাটাগরি" class="${hist.cat ? "on" : ""}"><option value="">ক্যাটাগরি: সব</option>${CATS.map(c => `<option value="${c}"${c === hist.cat ? " selected" : ""}>${CAT_SHORT[c]}</option>`).join("")}</select>
     </div>
     <div class="summary">
-      <div><div class="muted-sm">মোট যোগ</div><div class="n" style="color:var(--gt)">+${toBn(s.inPieces)} পিস</div><div class="muted-sm">${W(s.inMg)[0]}</div></div>
-      <div><div class="muted-sm">মোট বিক্রি</div><div class="n">−${toBn(s.outPieces)} পিস</div><div class="muted-sm">${s.priced ? fmtTaka(s.outPrice) : W(s.outMg)[0]}</div></div>
+      <div><div class="muted-sm">মোট যোগ</div><div class="n" style="color:var(--gt)">+${toBn(s.inPieces)}টি</div><div class="muted-sm">${W(s.inMg)[0]}</div></div>
+      <div><div class="muted-sm">মোট বিক্রি</div><div class="n">−${toBn(s.outPieces)}টি</div><div class="muted-sm">${s.priced ? fmtTaka(s.outPrice) : W(s.outMg)[0]}</div></div>
     </div>
     ${groups.length ? groups.map(g => `<div class="group"><div class="group-h">${dayLabel(g.d)}</div>${g.rows.map(row).join("")}</div>`).join("") : `<div class="empty">এই সময়ে কোনো এন্ট্রি নেই</div>`}
     <div style="height:24px"></div></section>${tabbar("history")}`);
@@ -707,7 +709,7 @@ function detailScreen(id) {
       ${kv("তারিখ", `${fmtWeekday(e.at)}<br><span class="muted-sm" style="font-weight:400">${fmtTime(e.at)}</span>`)}
       ${kv("জিনিস", esc(e.item))}
       ${kv("ক্যাটাগরি", badge(e.cat, true))}
-      ${kv("পিস", toBn(e.pieces))}
+      ${kv(countUnit(e.item), toBn(e.pieces))}
       ${kv("ওজন", `${fmtVori(e.mg, { points: true })}<br><span class="muted-sm" style="font-weight:400">${fmtGram(e.mg)}</span>`)}
       ${e.type === "out" ? kv("দাম", typeof e.price === "number" ? fmtTaka(e.price) : "—") : ""}
     </div>
@@ -718,8 +720,8 @@ function detailScreen(id) {
     if (eff.error) return alertSheet("মোছা যাবে না", eff.error);
     const ok = await confirmSheet({
       title: "এই এন্ট্রি মুছবেন?", danger: true, ok: "হ্যাঁ, মুছুন",
-      body: `${esc(e.item)} · ${CAT_SHORT[e.cat]} · ${toBn(e.pieces)} পিস · ${W(e.mg)[0]} ${TYPE_NAME[e.type]}`,
-      extra: `<div class="info tint"><span class="sub">স্টক বদলাবে</span><b>${toBn(eff.before.pieces)} → ${toBn(eff.after.pieces)} পিস<br>${W(eff.before.mg)[0]} → ${W(eff.after.mg)[0]}</b></div>`
+      body: `${esc(e.item)} · ${CAT_SHORT[e.cat]} · ${toBn(e.pieces)} ${countUnit(e.item)} · ${W(e.mg)[0]} ${TYPE_NAME[e.type]}`,
+      extra: `<div class="info tint"><span class="sub">স্টক বদলাবে</span><b>${toBn(eff.before.pieces)} → ${toBn(eff.after.pieces)} ${countUnit(e.item)}<br>${W(eff.before.mg)[0]} → ${W(eff.after.mg)[0]}</b></div>`
     });
     if (!ok || !needNet()) return;
     try {
