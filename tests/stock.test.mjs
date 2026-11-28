@@ -62,3 +62,7 @@ test("earrings are counted in pairs", () => {
   assert.equal(checkSale(ear, { cat: "22", item: "কানের দুল", pieces: 3, mg: 1000 }), "স্টকে এত জোড়া নেই");
   assert.equal(checkAdd({ item: "কানের দুল", pieces: 0, mg: 1 }), "কমপক্ষে ১ জোড়া দিন");
 });
+
+test("a sale needs a category", () => {
+  assert.equal(checkSale(E, { cat: null, item: "আংটি", pieces: 1, mg: 1 }), "ক্যাটাগরি বাছুন");
+});

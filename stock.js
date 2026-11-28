@@ -2,7 +2,7 @@
 // An entry is { id, type: "opening" | "in" | "out", item, cat: "22" | "21" | "deshi", pieces, mg, price?, at: Date }.
 export const CATS = ["22", "21", "deshi"];
 export const CAT_BADGE = { "22": "২২", "21": "২১", deshi: "দেশি" };
-export const CAT_SHORT = { "22": "২২K", "21": "২১K", deshi: "দেশি" };
+export const CAT_SHORT = { "22": "২২ ক্যারেট", "21": "২১ ক্যারেট", deshi: "দেশি" };
 export const CAT_NAME = { "22": "২২ ক্যারেট", "21": "২১ ক্যারেট", deshi: "দেশি" };
 export const TYPE_NAME = { opening: "শুরুর স্টক", in: "যোগ", out: "বিক্রি" };
 
@@ -42,6 +42,7 @@ export function catTotals(entries) {
 // Why a sale can't be saved, or null if it can.
 export function checkSale(entries, { cat, item, pieces, mg }) {
   if (!item) return "জিনিস বাছুন";
+  if (!cat) return "ক্যাটাগরি বাছুন";
   const u = countUnit(item);
   if (!(pieces >= 1)) return `কমপক্ষে ১ ${u} দিন`;
   if (!(mg > 0)) return "ওজন দিন";

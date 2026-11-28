@@ -135,7 +135,9 @@ a { color: inherit; }
 .tabs4 { margin: 14px 20px 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .tabs4 button, .pill { min-height: 42px; border-radius: 21px; font-size: 15px; background: transparent; border: 1.5px solid var(--line2); padding: 0 14px; }
 .tabs4 button[aria-pressed="true"], .pill[aria-pressed="true"] { background: var(--gold); color: var(--onG); border-color: var(--gold); font-weight: 700; }
-.pills { margin: 14px 20px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.pills { margin: 14px 0 0; padding: 0 20px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.pills::-webkit-scrollbar { display: none; }
+.pill { flex-shrink: 0; white-space: nowrap; }
 .seg3 { margin: 12px 20px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; border: 1px solid var(--line2); border-radius: 22px; padding: 2px; }
 .seg3 button { min-height: 40px; border: none; border-radius: 20px; background: transparent; color: var(--sub); font-size: 15px; }
 .seg3 button[aria-pressed="true"] { background: var(--tx); color: var(--bg); font-weight: 700; }
@@ -194,7 +196,7 @@ dialog::backdrop { background: var(--scrim); }
 /* bottom tabs */
 .with-tabs { padding-bottom: 96px; }
 .tabbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 480px; z-index: 20; height: calc(76px + env(safe-area-inset-bottom)); padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); }
-.tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--sub); text-decoration: none; font-size: 13px; }
+.tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--sub); text-decoration: none; font-size: 14px; }
 .tab-ic { width: 56px; height: 30px; border-radius: 15px; display: flex; align-items: center; justify-content: center; }
 .tab.on { color: var(--gt); font-weight: 700; }
 .tab.on .tab-ic { background: var(--tint); }
@@ -202,3 +204,8 @@ dialog::backdrop { background: var(--scrim); }
 .fab { width: 60px; height: 60px; margin-top: -26px; border-radius: 30px; border: 4px solid var(--bg); background: var(--gold); color: var(--onG); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(140,106,31,0.35); }
 .sheet .tile { border: none; text-align: left; }
 .sheet .tile.sale { border: 1.5px solid var(--gold); background: transparent; }
+
+.chip:disabled, .catbtn:disabled { opacity: 0.35; cursor: not-allowed; }
+.stock-strip { margin: 14px 20px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-decoration: none; }
+.ss { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 1px solid var(--line); border-radius: 14px; text-align: center; }
+.ss-w { font-size: 14px; font-weight: 600; line-height: 1.3; }

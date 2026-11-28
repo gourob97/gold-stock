@@ -14,7 +14,8 @@
 <script>
 try {
   var th = localStorage.getItem("theme");
-  if (th !== "light" && th !== "dark") th = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  if (th === "auto") th = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  else if (th !== "dark") th = "light";
   document.documentElement.dataset.theme = th;
 } catch (e) { document.documentElement.dataset.theme = "light"; }
 </script>

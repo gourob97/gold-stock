@@ -126,7 +126,7 @@ function needNet() {
 }
 
 // ===== Theme =====
-const themePref = () => { try { const v = localStorage.getItem("theme"); return v === "light" || v === "dark" ? v : "auto"; } catch (e) { return "auto"; } };
+const themePref = () => { try { const v = localStorage.getItem("theme"); return v === "dark" || v === "auto" ? v : "light"; } catch (e) { return "light"; } };
 const darkMq = matchMedia("(prefers-color-scheme: dark)");
 function applyTheme() {
   const p = themePref();
@@ -135,7 +135,7 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]').content = th === "dark" ? "#0F0E0D" : "#FAF7F0";
 }
 function setTheme(p) {
-  try { if (p === "auto") localStorage.removeItem("theme"); else localStorage.setItem("theme", p); } catch (e) {}
+  try { localStorage.setItem("theme", p); } catch (e) {}
   applyTheme();
 }
 darkMq.addEventListener("change", applyTheme);
@@ -341,12 +341,16 @@ function makeForm(mode) {
   if (!items().includes(s.item)) s.item = items()[0];
   if (!CATS.includes(s.cat)) s.cat = "22";
   const out = mode === "out";
+  // A sale must name its item and category every time, so it never comes out of the wrong bucket by habit
+  if (out) { s.item = null; s.cat = null; }
+  const stockOf = (item, cat) => bucket(entries, cat, item).pieces;
+  const itemHasStock = n => CATS.some(c => stockOf(n, c) > 0);
   const max = { vori: 999, ana: 15, rati: 5, point: 9 };
 
   const mg = () => s.unit === "gram" ? gramsToMg(num(s.gram, 3)) : partsToMg({ vori: num(s.parts.vori), ana: num(s.parts.ana), rati: num(s.parts.rati), point: num(s.parts.point) });
   const value = () => ({ item: s.item, cat: s.cat, pieces: s.pieces, mg: mg(), price: out ? (s.price === "" ? null : num(s.price)) : null });
   const chipsHtml = () => items().map(n => `<button type="button" class="chip" data-act="fItem" data-v="${esc(n)}" aria-pressed="${n === s.item}">${esc(n)}</button>`).join("")
-    + `<button type="button" class="chip new" data-act="fNewItem">+ নতুন</button>`;
+    + (out ? "" : `<button type="button" class="chip new" data-act="fNewItem">+ নতুন</button>`);
   const wbox = (k, label) => `<label><input class="field" data-in="fPart" data-k="${k}" inputmode="numeric" autocomplete="off" placeholder="০">${label}</label>`;
 
   const html = `<div class="form">
@@ -371,6 +375,8 @@ function makeForm(mode) {
   function error() {
     const v = value();
     if (out) {
+      if (!v.item) return s.tried ? "জিনিস বাছুন" : null;
+      if (!v.cat) return s.tried ? "ক্যাটাগরি বাছুন" : null;
       const e = checkSale(entries, v);
       if (e) return e === "ওজন দিন" && !s.tried ? null : e;
       if (v.price === null || v.price <= 0) return s.tried ? "দাম দিন" : null;
@@ -384,6 +390,10 @@ function makeForm(mode) {
     document.querySelectorAll('[data-act="fItem"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.item));
     document.querySelectorAll('[data-act="fCat"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.cat));
     document.querySelectorAll('[data-act="fUnit"]').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === s.unit));
+    if (out) {
+      document.querySelectorAll('[data-act="fItem"]').forEach(b => { b.disabled = !itemHasStock(b.dataset.v); });
+      document.querySelectorAll('[data-act="fCat"]').forEach(b => { b.disabled = !!s.item && stockOf(s.item, b.dataset.v) <= 0; });
+    }
     const u = countUnit(s.item);
     $("fCountLab").textContent = u;
     $("fPieces").textContent = toBn(s.pieces);
@@ -393,8 +403,11 @@ function makeForm(mode) {
     $("fEq").textContent = m ? (s.unit === "vori" ? `= ${fmtGram(m)}` : `= ${fmtVori(m, { points: true })}`) : "";
     const b = bucket(entries, s.cat, s.item);
     const tag = `${esc(s.item)} · ${CAT_SHORT[s.cat]}`;
-    if (out) $("fHave").innerHTML = `<span class="sub">স্টকে আছে · ${tag}</span><b>${toBn(b.pieces)} ${u} · ${W(b.mg)[0]}</b>`;
-    if ($("fAfter")) {
+    const picked = !!(s.item && s.cat);
+    if (out) $("fHave").innerHTML = picked ? `<span class="sub">স্টকে আছে · ${tag}</span><b>${toBn(b.pieces)} ${u} · ${W(b.mg)[0]}</b>`
+      : `<span class="sub">${s.item ? "ক্যাটাগরি বাছুন" : "জিনিস আর ক্যাটাগরি বাছুন"}</span>`;
+    if ($("fAfter")) $("fAfter").hidden = !picked;
+    if ($("fAfter") && picked) {
       if (out) {
         const p = b.pieces - s.pieces, w = b.mg - m;
         const left = p === 0 && w > 0 && m > 0 ? `<span class="warn">${u} শেষ, কিন্তু ${W(w)[0]} বাকি থাকবে</span>` : `<span class="sub">বাকি থাকবে</span>`;
@@ -409,7 +422,11 @@ function makeForm(mode) {
   }
 
   function bind() {
-    actions.fItem = el => { s.item = el.dataset.v; lsSet("lastItem", s.item); update(); };
+    actions.fItem = el => {
+      s.item = el.dataset.v; lsSet("lastItem", s.item);
+      if (out && s.cat && stockOf(s.item, s.cat) <= 0) s.cat = null;
+      update();
+    };
     actions.fCat = el => { s.cat = el.dataset.v; lsSet("lastCat", s.cat); update(); };
     actions.fStep = el => { s.pieces = Math.max(1, Math.min(9999, s.pieces + Number(el.dataset.v))); update(); };
     actions.fUnit = el => {
@@ -480,7 +497,7 @@ async function saveEntry(f, type) {
     await withTimeout(setDoc(f.pending.ref, data), SAVE_TIMEOUT);
     const id = f.pending.ref.id;
     f.pending = null;
-    lastSaved = { id, text: `${v.item} · ${CAT_SHORT[v.cat]} · ${toBn(v.pieces)} ${countUnit(v.item)} ${type === "out" ? "বিক্রি" : "যোগ"}` };
+    lastSaved = { at: Date.now(), id, text: `${v.item} · ${CAT_SHORT[v.cat]} · ${toBn(v.pieces)} ${countUnit(v.item)} ${type === "out" ? "বিক্রি" : "যোগ"}` };
     return id;
   } catch (e) {
     toast(e.message === "timeout" ? "সেভ নিশ্চিত হয়নি — ইন্টারনেট দেখে আবার চাপুন" : "সেভ হয়নি — আবার চেষ্টা করুন", true);
@@ -598,14 +615,21 @@ const entryRow = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}
 // ===== Home =====
 function homeScreen() {
   const [from, to] = range("today");
-  const todays = filterEntries(entries, { from, to });
+  // First-run stock isn't today's business
+  const todays = filterEntries(entries, { from, to }).filter(e => e.type !== "opening");
+  const t = catTotals(entries);
   const today = summarize(todays);
-  const saved = lastSaved && entries.some(e => e.id === lastSaved.id);
+  const UNDO_MS = 2 * 60000;
+  const saved = lastSaved && Date.now() - lastSaved.at < UNDO_MS && entries.some(e => e.id === lastSaved.id);
+  if (saved) setTimeout(() => { if (screen === "home") homeScreen(); }, UNDO_MS - (Date.now() - lastSaved.at) + 50);
   show("home", `<section class="screen with-tabs">
     <div class="home-top">
       <div><h1 class="shop">${esc(profile.shopName)}</h1>
         <div class="status">${online ? `<span class="dot"></span>অনলাইন${lastSync ? ` · শেষ আপডেট ${fmtTime(lastSync)}` : ""}` : `<span class="dot off"></span>অফলাইন`}</div></div>
     </div>
+    <a class="stock-strip" href="#stock" aria-label="স্টক দেখুন">
+      ${CATS.map(c => `<span class="ss">${badge(c, true)}<span class="ss-w">${W(t[c].mg)[0]}</span><span class="muted-sm">${toBn(t[c].pieces)}টি</span></span>`).join("")}
+    </a>
     ${saved ? `<div class="saved" role="status"><span class="ck">${svg("check", 16, 2.2)}</span>
       <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">সেভ হয়েছে</div><div class="muted-sm">${esc(lastSaved.text)}</div></div>
       <button type="button" class="linkbtn needs-net" data-act="undo">বাতিল</button></div>` : ""}
@@ -643,7 +667,7 @@ function stockScreen() {
         <div class="right"><div style="font-weight:600">${W(b.mg)[0]}</div><div class="muted-sm">${W(b.mg)[1]}</div></div></div>`).join("")
       : `<div class="muted-sm" style="padding:14px 0">কিছু নেই</div>`}</div>`;
   }).join("");
-  const tabs = [["all", "সব"], ...CATS.map(c => [c, CAT_SHORT[c]])];
+  const tabs = [["all", "সব"], ...CATS.map(c => [c, CAT_BADGE[c]])];
   show("stock", `<section class="screen with-tabs">${appbar("স্টক", null)}
     <div class="tabs4" role="group" aria-label="ক্যাটাগরি">${tabs.map(([k, l]) => `<button type="button" data-act="tab" data-v="${k}" aria-pressed="${k === stockTab}">${l}</button>`).join("")}</div>
     ${all.length ? secs : `<div class="empty">এখনো কোনো স্টক নেই।<br>নিচের + চেপে 'স্টক যোগ' করুন।</div>`}
