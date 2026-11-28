@@ -58,3 +58,11 @@ test("sortShops / nextShop", async () => {
   assert.equal(nextShop([{ id: "x", shopName: "x" }], "x"), null);
   assert.equal(nextShop(null, "x"), null);
 });
+
+test("inviteMessage names the shop, the Gmail and the link", async () => {
+  const { inviteMessage } = await import("../members.js");
+  const m = inviteMessage({ shopName: "মা জুয়েলার্স", email: "k@gmail.com", url: "https://x.io/app/", byName: "রহিম" });
+  assert.ok(m.startsWith("রহিম আপনাকে “মা জুয়েলার্স”"));
+  assert.ok(m.includes("https://x.io/app/") && m.includes("k@gmail.com"));
+  assert.ok(inviteMessage({ shopName: "x", email: "e", url: "u", byName: "" }).startsWith("আপনাকে"));
+});

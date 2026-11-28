@@ -9,7 +9,7 @@ import { CATS, CAT_BADGE, CAT_SHORT, CAT_NAME, TYPE_NAME, countUnit, buckets, bu
 import { fmtTime, fmtWeekday, dayLabel, dayKey, range, startOfDay, addDays } from "./dates.js";
 import { PIN_LEN, hashPin, verifyPin, afterTry, lockedFor } from "./pin.js";
 import { ICONS, ICON_KEYS, iconFor, FALLBACK_ICON, ICON_CREDITS } from "./icons.js";
-import { normEmail, memberList, inviteList, inviteError, pendingInvite, lastMember, personName, sortShops, nextShop } from "./members.js";
+import { normEmail, memberList, inviteList, inviteError, pendingInvite, lastMember, personName, sortShops, nextShop, inviteMessage } from "./members.js";
 
 // ===== FIREBASE WEB CONFIG (Firebase console → Project settings → Your apps → Web) =====
 const firebaseConfig = {
@@ -446,6 +446,33 @@ async function declineInvite(btn, inv) {
     try { await withTimeout(deleteDoc(inviteDoc(em)), SAVE_TIMEOUT); }
     catch (e) { toast("হয়নি — আবার চেষ্টা করুন", true); }
   });
+}
+
+// ===== Tell the invited person =====
+// The invite is only a record in Firestore; nothing reaches their inbox. This hands a ready message to the
+// owner's own WhatsApp / email / SMS, so it costs nothing and needs no email service.
+async function shareInvite(email, justSent = false) {
+  const url = location.origin + location.pathname;
+  const msg = inviteMessage({ shopName: shop.shopName, email, url, byName: myName() });
+  const subject = `“${shop.shopName}” দোকানে আমন্ত্রণ`;
+  const canShare = typeof navigator.share === "function";
+  const v = await sheet(`<h2>${justSent ? "আমন্ত্রণ পাঠানো হয়েছে" : "আমন্ত্রণের কথা জানান"}</h2>
+    <p>অ্যাপ নিজে কোনো মেইল পাঠায় না। ওঁকে এই মেসেজটা পাঠিয়ে দিন:</p>
+    <div class="share-msg">${esc(msg).replace(/\n/g, "<br>")}</div>
+    ${canShare ? `<button type="button" class="btn primary" data-v="share">শেয়ার করুন</button>` : ""}
+    <div class="row2">
+      <a class="btn outline sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" data-v="no">WhatsApp</a>
+      <a class="btn outline sm" href="mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}" data-v="no">ইমেইল</a>
+    </div>
+    <button type="button" class="btn outline sm" data-v="copy">মেসেজ কপি করুন</button>
+    <button type="button" class="btn ghost sm" data-v="no">পরে</button>`);
+  if (v === "share") {
+    try { await navigator.share({ title: subject, text: msg }); }
+    catch (e) { if (e.name !== "AbortError") toast("শেয়ার হয়নি — কপি করে পাঠান", true); }
+  } else if (v === "copy") {
+    try { await navigator.clipboard.writeText(msg); toast("কপি হয়েছে"); }
+    catch (e) { toast("কপি হয়নি", true); }
+  }
 }
 
 // ===== Shop list: switch, or start another =====
@@ -1042,6 +1069,7 @@ function settingsScreen() {
       ${memberList(shop, user.uid).map(m => `<div class="set-row"><span style="flex:1;min-width:0"><span style="display:block">${esc(m.name) || "—"}${m.me ? ` <span class="muted-sm">(আপনি)</span>` : ""}</span><span class="muted-sm" style="display:block;word-break:break-all">${esc(m.email)}</span></span>
         ${m.me ? "" : `<button type="button" class="linkbtn needs-net" style="color:var(--danger)" data-act="rmMember" data-v="${esc(m.uid)}">সরান</button>`}</div>`).join("")}
       ${inviteList(shop).map(i => `<div class="set-row"><span style="flex:1;min-width:0"><span style="display:block;word-break:break-all">${esc(i.email)}</span><span class="muted-sm" style="display:block">আমন্ত্রণ পাঠানো হয়েছে · এখনো যোগ দেননি</span></span>
+        <button type="button" class="linkbtn" data-act="shareInvite" data-v="${esc(i.email)}">জানান</button>
         <button type="button" class="linkbtn needs-net" style="color:var(--sub)" data-act="rmInvite" data-v="${esc(i.email)}">বাতিল</button></div>`).join("")}
       <button type="button" class="btn outline sm needs-net" style="margin-top:10px;border-style:dashed" data-act="invite">+ অংশীদার যোগ করুন</button>
       <button type="button" class="btn ghost sm needs-net" style="margin-top:4px;color:var(--danger)" data-act="leave">দোকান ছেড়ে দিন</button></div>
@@ -1087,9 +1115,10 @@ function settingsScreen() {
       b.set(inviteDoc(v), { shopId: me.shopId, shopName: shop.shopName, byName: myName(), at: serverTimestamp() });
       b.update(shopDoc(), new FieldPath("invites", v), { byName: myName(), at: serverTimestamp() });
       await withTimeout(b.commit(), SAVE_TIMEOUT);
-      toast("আমন্ত্রণ পাঠানো হয়েছে");
+      await shareInvite(v, true);
     } catch (e) { toast("পাঠানো যায়নি — আবার চেষ্টা করুন", true); }
   };
+  actions.shareInvite = el => shareInvite(el.dataset.v);
   actions.rmInvite = async el => {
     const em = el.dataset.v;
     const ok = await confirmSheet({ title: "আমন্ত্রণ বাতিল করবেন?", body: esc(em), ok: "বাতিল করুন", danger: true, cancel: "না" });

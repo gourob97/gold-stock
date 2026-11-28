@@ -39,3 +39,11 @@ export const sortShops = shops => [...(shops || [])].sort((a, b) => (a.shopName 
 
 // The shop to open when you leave or lose this one: the first other one by name, or null
 export const nextShop = (shops, leavingId) => sortShops(shops).find(s => s.id !== leavingId) || null;
+
+// The message the owner sends the invited person themselves (WhatsApp, email, SMS).
+// The url already contains the address the app lives at; the text tells them which Gmail to log in with.
+export const inviteMessage = ({ shopName, email, url, byName }) =>
+  `${byName ? byName + " " : ""}আপনাকে “${shopName}” দোকানের সোনার স্টক অ্যাপে যোগ করেছেন।\n` +
+  `১. এই লিংক খুলুন: ${url}\n` +
+  `২. ${email} Gmail দিয়ে লগইন করুন\n` +
+  `৩. “যোগ দিন” চাপুন`;
