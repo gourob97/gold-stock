@@ -197,7 +197,17 @@ function loginScreen() {
   </section>`);
   actions.login = async () => {
     try { await signInWithPopup(auth, provider); }
-    catch (e) { if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") toast("লগইন হয়নি — আবার চেষ্টা করুন", true); }
+    catch (e) {
+      if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
+      const why = {
+        "auth/unauthorized-domain": "এই ঠিকানা Firebase-এ অনুমোদিত নয় (Authorized domains-এ যোগ করুন)",
+        "auth/operation-not-allowed": "Firebase-এ Google লগইন চালু করা নেই",
+        "auth/popup-blocked": "পপআপ আটকে গেছে — ব্রাউজারে পপআপ চালু করে আবার চাপুন",
+        "auth/network-request-failed": "ইন্টারনেট সংযোগ নেই",
+        "auth/internal-error": "ভেতরের সমস্যা — Chrome-এ খুলে আবার চেষ্টা করুন"
+      }[e.code] || "লগইন হয়নি — আবার চেষ্টা করুন";
+      alertSheet("লগইন হয়নি", `${why}<br><span class="muted-sm">${esc(e.code || e.message || "")}</span>`);
+    }
   };
 }
 
