@@ -158,6 +158,7 @@ applyTheme();
 
 // ===== Delegated events: each screen fills `actions` (click) and `inputs` (input/change) =====
 app.addEventListener("click", e => {
+  if (form?.padOpen() && !e.target.closest(".numpad, [data-pad]")) form.closePad();
   const el = e.target.closest("[data-act]");
   if (el && actions[el.dataset.act]) actions[el.dataset.act](el, e);
 });
@@ -166,6 +167,14 @@ const onField = e => {
   if (el && inputs[el.dataset.in]) inputs[el.dataset.in](el, e);
 };
 app.addEventListener("input", onField);
+addEventListener("keydown", e => {
+  if (!form?.padOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.replace(/[০-৯]/g, d => String("০১২৩৪৫৬৭৮৯".indexOf(d)));
+  const key = /^\d$/.test(k) ? k : k === "Backspace" ? "del" : k === "Enter" || k === "Tab" ? "next" : k === "Escape" ? "close" : k === "." ? "dot" : null;
+  if (!key) return;
+  e.preventDefault();
+  form.pressPad(key);
+});
 app.addEventListener("change", onField);
 
 // ===== Routing =====
@@ -174,6 +183,7 @@ const go = h => { if (location.hash === h) render(); else location.hash = h; };
 window.addEventListener("hashchange", () => render());
 
 function show(name, html) {
+  document.body.classList.remove("pad-open");
   screen = name;
   actions = {}; inputs = {}; form = null;
   app.innerHTML = html;
@@ -412,7 +422,8 @@ function makeForm(mode) {
   const value = () => ({ item: s.item, cat: s.cat, pieces: s.pieces, mg: mg(), price: out ? (s.price === "" ? null : num(s.price)) : null });
   const chipsHtml = () => items().map(n => `<button type="button" class="itile" data-act="fItem" data-v="${esc(n)}" aria-pressed="${n === s.item}">${iconSvg(itemIcon(n), 30)}<span>${esc(n)}</span></button>`).join("")
     + (out ? "" : `<button type="button" class="itile new" data-act="fNewItem">${svg("plus", 26, 2)}<span>নতুন</span></button>`);
-  const wbox = (k, label) => `<label><input class="field" data-in="fPart" data-k="${k}" inputmode="numeric" autocomplete="off" placeholder="০">${label}</label>`;
+  const PADATTR = 'readonly inputmode="none" autocomplete="off" data-act="padOpen"';
+  const wbox = (k, label) => `<label><input class="field" data-in="fPart" data-k="${k}" data-pad="${k}" ${PADATTR} placeholder="০" aria-label="${label}">${label}</label>`;
 
   const html = `<div class="form">
     <div class="lab">${labT("gem", "জিনিস")}</div><div class="itiles" id="fChips">${chipsHtml()}</div>
@@ -426,11 +437,16 @@ function makeForm(mode) {
     <div class="lab">${labT("scale", out ? "বিক্রির ওজন" : mode === "opening" ? "মোট ওজন" : "ওজন")}<div class="seg" role="group" aria-label="ওজনের একক">
       <button type="button" data-act="fUnit" data-v="vori">ভরি</button><button type="button" data-act="fUnit" data-v="gram">গ্রাম</button></div></div>
     <div class="wboxes" id="fVori">${wbox("vori", "ভরি")}${wbox("ana", "আনা")}${wbox("rati", "রতি")}${wbox("point", "পয়েন্ট")}</div>
-    <div id="fGram"><input class="field left" data-in="fGram" inputmode="decimal" autocomplete="off" placeholder="০.০০ গ্রাম" aria-label="ওজন গ্রামে"></div>
+    <div id="fGram"><input class="field left" data-in="fGram" data-pad="gram" ${PADATTR} placeholder="০.০০ গ্রাম" aria-label="ওজন গ্রামে"></div>
     <div class="muted-sm" id="fEq"></div>
-    ${out ? `<label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">${labT("taka", "দাম (মোট)")}<span class="money"><span>৳</span><input data-in="fPrice" inputmode="numeric" autocomplete="off" placeholder="০" aria-label="মোট দাম টাকায়"></span></label>` : ""}
+    ${out ? `<label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">${labT("taka", "দাম (মোট)")}<span class="money"><span>৳</span><input data-in="fPrice" data-pad="price" ${PADATTR} placeholder="০" aria-label="মোট দাম টাকায়"></span></label>` : ""}
     ${mode !== "opening" ? `<div class="info tint" id="fAfter"></div>` : ""}
     <div class="info err" id="fErr" role="alert" hidden></div>
+  </div>
+  <div class="numpad" id="numpad" hidden role="group" aria-label="সংখ্যা লিখুন">
+    <div class="np-head"><span id="npLabel"></span><button type="button" class="icon-btn" data-act="np" data-np="close" aria-label="বন্ধ করুন">${svg("x", 20, 2)}</button></div>
+    <div class="np-grid">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-act="np" data-np="${n}">${toBn(n)}</button>`).join("")}<button type="button" data-act="np" data-np="extra" id="npExtra"></button><button type="button" data-act="np" data-np="0">০</button><button type="button" data-act="np" data-np="del" aria-label="মুছুন">${svg("del", 26, 1.8)}</button></div>
+    <button type="button" class="btn primary np-next" data-act="np" data-np="next" id="npNext">পরের</button>
   </div>`;
 
   function error() {
@@ -501,6 +517,7 @@ function makeForm(mode) {
         else { const p = mgToParts(m); s.parts = { vori: p.vori ? String(p.vori) : "", ana: p.ana ? String(p.ana) : "", rati: p.rati ? String(p.rati) : "", point: p.point ? String(p.point) : "" }; }
       }
       fillInputs(); update();
+      if (s.padField && !padOrder().includes(s.padField)) openPad(padOrder()[0]);
     };
     actions.fNewItem = async () => {
       const r = await itemSheet({});
@@ -511,6 +528,8 @@ function makeForm(mode) {
         $("fChips").innerHTML = chipsHtml(); update();
       }
     };
+    actions.padOpen = el => openPad(el.dataset.pad);
+    actions.np = el => pressPad(el.dataset.np);
     inputs.fPart = el => {
       const k = el.dataset.k;
       let v = cleanNum(el.value).slice(0, 3);
@@ -519,6 +538,72 @@ function makeForm(mode) {
     };
     inputs.fGram = el => { s.gram = cleanNum(el.value, 3).slice(0, 9); el.value = toBn(s.gram); update(); };
     inputs.fPrice = el => { s.price = cleanNum(el.value).slice(0, 10); el.value = s.price ? toBn(Number(s.price).toLocaleString("en-IN")) : ""; update(); };
+  }
+
+  // ----- Number pad: the app's own Bangla keypad instead of the phone keyboard
+  const PAD_NAME = { vori: "ভরি", ana: "আনা", rati: "রতি", point: "পয়েন্ট", gram: "গ্রাম", price: "দাম (৳)" };
+  const PAD_MAX = { vori: 999, ana: 15, rati: 5, point: 9 };
+  const padOrder = () => (s.unit === "gram" ? ["gram"] : ["vori", "ana", "rati", "point"]).concat(out ? ["price"] : []);
+  const getPad = k => k === "gram" ? s.gram : k === "price" ? s.price : s.parts[k];
+  function setPad(k, v) {
+    if (k === "gram") s.gram = v; else if (k === "price") s.price = v; else s.parts[k] = v;
+    const el = document.querySelector(`[data-pad="${k}"]`);
+    if (el) el.value = k === "price" ? (v ? toBn(Number(v).toLocaleString("en-IN")) : "") : toBn(v);
+    update();
+  }
+  function openPad(k) { s.padField = k; renderPad(true); }
+  function closePad() { if (!s.padField) return; s.padField = null; renderPad(); }
+  function renderPad(scroll = false) {
+    const pad = $("numpad");
+    if (!pad) return;
+    const k = s.padField;
+    pad.hidden = !k;
+    document.body.classList.toggle("pad-open", !!k);
+    document.querySelectorAll("[data-pad]").forEach(i => {
+      const on = i.dataset.pad === k;
+      i.classList.toggle("active", on);
+      i.closest(".money")?.classList.toggle("active", on);
+    });
+    if (!k) return;
+    $("npLabel").textContent = `${PAD_NAME[k]} লিখুন`;
+    const extra = $("npExtra");
+    extra.textContent = k === "gram" ? "." : k === "price" ? "০০০" : "";
+    extra.style.visibility = k === "gram" || k === "price" ? "visible" : "hidden";
+    const o = padOrder();
+    $("npNext").textContent = o.indexOf(k) === o.length - 1 ? "হয়েছে" : "পরের →";
+    if (scroll) document.querySelector(`[data-pad="${k}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  function nextPad() {
+    const o = padOrder(), i = o.indexOf(s.padField);
+    if (i < 0 || i === o.length - 1) closePad(); else openPad(o[i + 1]);
+  }
+  function pressPad(key) {
+    const k = s.padField;
+    if (!k) return;
+    if (key === "close") return closePad();
+    if (key === "next") return nextPad();
+    if (key === "dot") { if (k !== "gram") return; key = "extra"; }
+    let v = getPad(k);
+    if (key === "del") v = v.slice(0, -1);
+    else if (key === "extra") {
+      if (k === "gram" && !v.includes(".")) v = (v || "0") + ".";
+      else if (k === "price" && v && v !== "0") v = (v + "000").slice(0, 10);
+      else return;
+    } else if (k === "gram") {
+      const nv = v === "0" ? key : v + key, dot = nv.indexOf(".");
+      if (nv.length > 9 || (dot >= 0 && nv.length - dot - 1 > 3)) return;
+      v = nv;
+    } else if (k === "price") {
+      if (v.length >= 10) return;
+      v = v === "0" ? key : v + key;
+    } else {
+      let nv = v === "0" ? key : v + key;
+      if (Number(nv) > PAD_MAX[k]) { if (Number(key) <= PAD_MAX[k]) nv = key; else return; }
+      v = nv;
+    }
+    setPad(k, v);
+    // A box that can't take another digit moves on by itself
+    if (/^\d$/.test(key) && (k === "rati" || k === "point" || (k === "ana" && (v.length >= 2 || Number(v) >= 2)))) nextPad();
   }
 
   function fillInputs() {
@@ -534,6 +619,7 @@ function makeForm(mode) {
 
   // Validate for saving: returns the value or null after showing why not
   function take() {
+    closePad();
     s.tried = true;
     update();
     const err = error();
@@ -541,7 +627,7 @@ function makeForm(mode) {
     return value();
   }
 
-  return { html, bind, update, reset, take, s };
+  return { html, bind, update, reset, take, s, closePad, pressPad, padOpen: () => !!s.padField };
 }
 
 // Save one entry. The document id is picked once and reused on retry, so a slow save that went through

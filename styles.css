@@ -276,3 +276,15 @@ dialog::backdrop { background: var(--scrim); }
 
 /* Screen titles in the text font, not the serif */
 .appbar h1, .hist-top h1 { margin: 0; font-family: "BnDigits", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 0; }
+
+/* ===== number pad ===== */
+.numpad { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 480px; z-index: 40; background: var(--surf); border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgba(0,0,0,0.14); padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); }
+.np-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 4px 6px; font-size: 15px; font-weight: 600; color: var(--sub); }
+.np-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.np-grid button { height: 54px; border-radius: 14px; border: none; background: var(--tint); color: var(--tx); font-size: 26px; font-weight: 600; display: flex; align-items: center; justify-content: center; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.np-grid button:active { background: var(--gold); color: var(--onG); }
+.np-next { margin-top: 8px; min-height: 52px; }
+body.pad-open .screen { padding-bottom: 330px; }
+[data-pad] { caret-color: transparent; cursor: pointer; }
+.field.active, .money.active { border: 2px solid var(--gold); box-shadow: 0 0 0 3px var(--tint); }
+body.pad-open .toast { bottom: calc(340px + env(safe-area-inset-bottom)); }
