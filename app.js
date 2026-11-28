@@ -49,7 +49,7 @@ const badge = (cat, sz = "") => `<span class="badge${sz === true ? " sm" : sz ? 
 const iconSvg = (key, size) => { const d = ICONS[key] || ICONS[FALLBACK_ICON]; return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="${d.vb}">${d.body}</svg>`; };
 const itemIcon = n => iconFor(n, profile?.itemIcons || {});
 const ibox = (item, size = 44) => `<span class="ibox" style="width:${size}px;height:${size}px">${iconSvg(itemIcon(item), Math.round(size * 0.6))}</span>`;
-const dirDot = (type, size = 22) => `<span class="dir ${type}" style="width:${size}px;height:${size}px">${svg(type === "out" ? "down" : type === "in" ? "up" : "star", Math.round(size * 0.6), 2.4)}</span>`;
+const dirDot = (type, size = 22) => `<span class="dir ${type}" style="width:${size}px;height:${size}px">${svg(type === "out" ? "up" : type === "in" ? "down" : "star", Math.round(size * 0.6), 2.4)}</span>`;
 const labT = (ic, text) => `<span class="lab-t"><span class="lab-ic">${svg(ic, 18, 1.8)}</span>${text}</span>`;
 const emptyState = (title, hint = true) => `<div class="empty-state"><span class="es-ic">${svg("tray", 48, 1.4)}</span><div class="es-t">${title}</div>${hint ? `<div class="es-h">নিচের <span class="es-plus">${svg("plus", 16, 2.4)}</span> চাপুন</div>` : ""}</div>`;
 
@@ -665,7 +665,7 @@ function bindTabbar() {
   };
 }
 
-// One entry in a list (home and history): item picture with an ↑/↓ corner, big ± count
+// One entry in a list (home and history): item picture with a ↓ (into stock) / ↑ (sold out) corner, big ± count
 const entryRow = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}">
     <span class="ibox-wrap">${ibox(e.item)}<span class="dir-pos">${dirDot(e.type)}</span></span>
     <div class="mid"><div class="t">${esc(e.item)}${badge(e.cat, "xs")}</div>
@@ -774,7 +774,7 @@ function historyScreen() {
       <button type="button" class="filter-btn${nFilters ? " on" : ""}" data-act="hFilter" aria-expanded="${histFilterOpen}">${svg("filter", 16, 2)}ফিল্টার${nFilters ? ` (${toBn(nFilters)})` : ""}</button></div>
     <div class="pills" role="group" aria-label="সময়">${ranges.map(([k, l]) => `<button type="button" class="pill" data-act="hRange" data-v="${k}" aria-pressed="${k === hist.range}">${l}</button>`).join("")}</div>
     ${hist.range === "custom" ? `<div class="dates"><label>থেকে<input type="date" data-in="hFrom" value="${esc(hist.from)}"></label><label>পর্যন্ত<input type="date" data-in="hTo" value="${esc(hist.to)}"></label></div>` : ""}
-    <div class="seg3" role="group" aria-label="ধরন">${[["all", "সব", ""], ["in", "যোগ", "up"], ["out", "বিক্রি", "down"]].map(([k, l, ic]) => `<button type="button" data-act="hType" data-v="${k}" aria-pressed="${k === hist.type}">${ic ? svg(ic, 16, 2.2) : ""}${l}</button>`).join("")}</div>
+    <div class="seg3" role="group" aria-label="ধরন">${[["all", "সব", ""], ["in", "যোগ", "down"], ["out", "বিক্রি", "up"]].map(([k, l, ic]) => `<button type="button" data-act="hType" data-v="${k}" aria-pressed="${k === hist.type}">${ic ? svg(ic, 16, 2.2) : ""}${l}</button>`).join("")}</div>
     <div class="selects"${histFilterOpen || nFilters ? "" : " hidden"}>
       <select data-in="hItem" aria-label="জিনিস" class="${hist.item ? "on" : ""}"><option value="">জিনিস: সব</option>${allItems.map(n => `<option value="${esc(n)}"${n === hist.item ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
       <select data-in="hCat" aria-label="ক্যাটাগরি" class="${hist.cat ? "on" : ""}"><option value="">ক্যাটাগরি: সব</option>${CATS.map(c => `<option value="${c}"${c === hist.cat ? " selected" : ""}>${CAT_SHORT[c]}</option>`).join("")}</select>
