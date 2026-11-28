@@ -132,7 +132,7 @@ function applyTheme() {
   const p = themePref();
   const th = p === "auto" ? (darkMq.matches ? "dark" : "light") : p;
   document.documentElement.dataset.theme = th;
-  document.querySelector('meta[name="theme-color"]').content = th === "dark" ? "#0F0E0D" : "#FAF7F0";
+  document.querySelector('meta[name="theme-color"]').content = th === "dark" ? "#0F0E0D" : "#FFFDF9";
 }
 function setTheme(p) {
   try { localStorage.setItem("theme", p); } catch (e) {}

@@ -1,5 +1,5 @@
 :root, [data-theme="light"] {
-  --bg: #FAF7F0; --surf: #FFFFFF; --tx: #1A1712; --sub: #6B6256;
+  --bg: #FFFDF9; --surf: #FFFFFF; --tx: #1A1712; --sub: #6B6256;
   --line: rgba(140,106,31,0.22); --line2: #D9CFBD;
   --gold: #C9A24A; --gt: #8C6A1F; --onG: #1A1712;
   --ok: #1E7A46; --danger: #B42318; --tint: #F4ECDA; --scrim: rgba(26,23,18,0.45);
