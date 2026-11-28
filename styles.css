@@ -275,7 +275,7 @@ dialog::backdrop { background: var(--scrim); }
 .credits { font-size: 12px; color: var(--sub); text-align: center; margin: 0 20px 28px; line-height: 1.6; }
 
 /* Screen titles in the text font, not the serif */
-.appbar h1, .hist-top h1 { margin: 0; font-family: "BnDigits", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 0; }
+.appbar h1, .hist-top h1, h1.shop { margin: 0; font-family: "BnDigits", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 0; }
 
 /* ===== number pad ===== */
 .numpad { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 480px; z-index: 40; background: var(--surf); border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgba(0,0,0,0.14); padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); }
