@@ -11,10 +11,10 @@ import { PIN_LEN, hashPin, verifyPin, afterTry, lockedFor } from "./pin.js";
 
 // ===== FIREBASE WEB CONFIG (Firebase console → Project settings → Your apps → Web) =====
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyAz-Zc0DcY1Y35C6R67ZOmzOimAKKdwPjc",
+  authDomain: "gold-stock-a33e1.firebaseapp.com",
+  projectId: "gold-stock-a33e1",
+  appId: "1:122173366828:web:af956b48f73490f4f22789"
 };
 // ======================================================================================
 
