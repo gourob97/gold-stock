@@ -8,6 +8,7 @@ import { toBn, cleanNum, num, partsToMg, gramsToMg, mgToParts, fmtVori, fmtGram,
 import { CATS, CAT_BADGE, CAT_SHORT, CAT_NAME, TYPE_NAME, countUnit, buckets, bucket, catTotals, checkSale, checkAdd, deleteEffect, summarize, filterEntries } from "./stock.js";
 import { fmtTime, fmtWeekday, dayLabel, dayKey, range, startOfDay, addDays } from "./dates.js";
 import { PIN_LEN, hashPin, verifyPin, afterTry, lockedFor } from "./pin.js";
+import { ICONS, ICON_KEYS, iconFor, FALLBACK_ICON, ICON_CREDITS } from "./icons.js";
 
 // ===== FIREBASE WEB CONFIG (Firebase console → Project settings → Your apps → Web) =====
 const firebaseConfig = {
@@ -34,10 +35,23 @@ const IC = {
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  star: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
+  scale: '<path d="M12 3v17M7 20h10M4 7h16"/><path d="M4 7l-2.5 6a2.5 2.5 0 0 0 5 0zM20 7l-2.5 6a2.5 2.5 0 0 0 5 0z"/>',
+  gem: '<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M10 3l-2 6 4 12 4-12-2-6"/>',
+  coins: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
+  hash: '<path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/>', taka: '<path d="M8 4c2 0 3 1 3 3v10a3 3 0 0 0 6 0M5 10h10"/>',
+  tray: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/>', filter: '<path d="M3 5h18M6 12h12M10 19h4"/>',
   out: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11"/>'
 };
 const svg = (k, s = 24, w = 1.8) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
-const badge = (cat, sm = false) => `<span class="badge${sm ? " sm" : ""} c${cat}">${CAT_BADGE[cat]}</span>`;
+const badge = (cat, sz = "") => `<span class="badge${sz === true ? " sm" : sz ? " " + sz : ""} c${cat}">${CAT_BADGE[cat]}</span>`;
+const iconSvg = (key, size) => { const d = ICONS[key] || ICONS[FALLBACK_ICON]; return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="${d.vb}">${d.body}</svg>`; };
+const itemIcon = n => iconFor(n, profile?.itemIcons || {});
+const ibox = (item, size = 44) => `<span class="ibox" style="width:${size}px;height:${size}px">${iconSvg(itemIcon(item), Math.round(size * 0.6))}</span>`;
+const dirDot = (type, size = 22) => `<span class="dir ${type}" style="width:${size}px;height:${size}px">${svg(type === "out" ? "down" : type === "in" ? "up" : "star", Math.round(size * 0.6), 2.4)}</span>`;
+const labT = (ic, text) => `<span class="lab-t"><span class="lab-ic">${svg(ic, 18, 1.8)}</span>${text}</span>`;
+const emptyState = (title, hint = true) => `<div class="empty-state"><span class="es-ic">${svg("tray", 48, 1.4)}</span><div class="es-t">${title}</div>${hint ? `<div class="es-h">নিচের <span class="es-plus">${svg("plus", 16, 2.4)}</span> চাপুন</div>` : ""}</div>`;
 
 // ===== State =====
 let auth, db, provider;
@@ -57,6 +71,7 @@ let form = null;        // the entry form on show, if any
 let actions = {}, inputs = {};
 let stockTab = "all";
 const hist = { range: "month", from: "", to: "", type: "all", item: "", cat: "" };
+let histFilterOpen = false;
 let drafts = loadDrafts();
 
 const pref = () => profile?.unitPref || "vori";
@@ -335,6 +350,52 @@ function shopNameScreen() {
   };
 }
 
+// ===== Item name + icon sheet =====
+// New item: { } → { name, icon }. Existing item: { name, icon, existing: true } → { icon } or { remove: true }.
+function itemSheet({ name = "", icon = FALLBACK_ICON, existing = false }) {
+  const dlg = $("dlg"), body = $("dlgBody");
+  let pick = icon;
+  const grid = () => ICON_KEYS.map(k => `<button type="button" data-icon="${k}" aria-pressed="${k === pick}" aria-label="ছবি">${iconSvg(k, 30)}</button>`).join("");
+  body.innerHTML = `<h2>${existing ? esc(name) : "নতুন জিনিস"}</h2>
+    ${existing ? "" : `<label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">নাম<input class="field left" id="dlgInput" maxlength="40" autocomplete="off" placeholder="যেমন: নাকফুল"></label>`}
+    <div class="lab">ছবি বাছুন</div><div class="icon-grid" id="iconGrid">${grid()}</div>
+    <button type="button" class="btn primary" data-v="ok">${existing ? "সেভ করুন" : "যোগ করুন"}</button>
+    ${existing ? `<button type="button" class="btn dangerline sm" data-v="remove">তালিকা থেকে বাদ দিন</button>` : `<button type="button" class="btn ghost sm" data-v="no">বাতিল</button>`}`;
+  return new Promise(resolve => {
+    const done = v => { dlg.close(); body.onclick = null; dlg.oncancel = null; dlg.onclick = null; resolve(v); };
+    body.onclick = e => {
+      const ic = e.target.closest("[data-icon]");
+      if (ic) { pick = ic.dataset.icon; $("iconGrid").innerHTML = grid(); return; }
+      const b = e.target.closest("[data-v]");
+      if (!b) return;
+      if (b.dataset.v === "no") return done(null);
+      if (b.dataset.v === "remove") return done({ remove: true });
+      if (existing) return done({ icon: pick });
+      const n = $("dlgInput").value.trim();
+      if (!n) { $("dlgInput").focus(); return toast("নাম দিন", true); }
+      done({ name: n, icon: pick });
+    };
+    dlg.oncancel = e => { e.preventDefault(); done(null); };
+    dlg.onclick = e => { if (e.target === dlg) done(null); };
+    dlg.showModal();
+    $("dlgInput")?.focus();
+  });
+}
+
+async function addItem(name, icon) {
+  if (!needNet()) return false;
+  try {
+    await withTimeout(updateDoc(userDoc(), {
+      items: profile.items ? arrayUnion(name) : [...DEFAULT_ITEMS, name],
+      itemIcons: { ...(profile.itemIcons || {}), [name]: icon }
+    }), SAVE_TIMEOUT);
+    if (!profile.items?.includes(name)) profile.items = [...items(), name];
+    profile.itemIcons = { ...(profile.itemIcons || {}), [name]: icon };
+    toast("যোগ হয়েছে");
+    return true;
+  } catch (e) { toast("যোগ হয়নি — আবার চেষ্টা করুন", true); return false; }
+}
+
 // ===== Entry form (stock-in, sale, opening stock) =====
 function makeForm(mode) {
   const s = { item: lsGet("lastItem") || items()[0], cat: lsGet("lastCat") || "22", pieces: 1, unit: pref(), parts: { vori: "", ana: "", rati: "", point: "" }, gram: "", price: "", tried: false };
@@ -349,25 +410,25 @@ function makeForm(mode) {
 
   const mg = () => s.unit === "gram" ? gramsToMg(num(s.gram, 3)) : partsToMg({ vori: num(s.parts.vori), ana: num(s.parts.ana), rati: num(s.parts.rati), point: num(s.parts.point) });
   const value = () => ({ item: s.item, cat: s.cat, pieces: s.pieces, mg: mg(), price: out ? (s.price === "" ? null : num(s.price)) : null });
-  const chipsHtml = () => items().map(n => `<button type="button" class="chip" data-act="fItem" data-v="${esc(n)}" aria-pressed="${n === s.item}">${esc(n)}</button>`).join("")
-    + (out ? "" : `<button type="button" class="chip new" data-act="fNewItem">+ নতুন</button>`);
+  const chipsHtml = () => items().map(n => `<button type="button" class="itile" data-act="fItem" data-v="${esc(n)}" aria-pressed="${n === s.item}">${iconSvg(itemIcon(n), 30)}<span>${esc(n)}</span></button>`).join("")
+    + (out ? "" : `<button type="button" class="itile new" data-act="fNewItem">${svg("plus", 26, 2)}<span>নতুন</span></button>`);
   const wbox = (k, label) => `<label><input class="field" data-in="fPart" data-k="${k}" inputmode="numeric" autocomplete="off" placeholder="০">${label}</label>`;
 
   const html = `<div class="form">
-    <div class="lab">জিনিস</div><div class="chips" id="fChips">${chipsHtml()}</div>
-    <div class="lab">ক্যাটাগরি</div>
+    <div class="lab">${labT("gem", "জিনিস")}</div><div class="itiles" id="fChips">${chipsHtml()}</div>
+    <div class="lab">${labT("coins", "ক্যাটাগরি")}</div>
     <div class="cats">${CATS.map(c => `<button type="button" class="catbtn" data-act="fCat" data-v="${c}" aria-pressed="${c === s.cat}">${badge(c, true)}<span>${CAT_NAME[c]}</span></button>`).join("")}</div>
     ${out ? `<div class="info" id="fHave"></div>` : ""}
-    <div class="stepper"><div class="lab" id="fCountLab">পিস</div><div class="ctl">
+    <div class="stepper"><div class="lab">${labT("hash", '<span id="fCountLab">পিস</span>')}</div><div class="ctl">
       <button type="button" class="round" data-act="fStep" data-v="-1" aria-label="একটা কম">${svg("minus", 20, 2)}</button>
       <div class="count" id="fPieces" aria-live="polite"></div>
       <button type="button" class="round" data-act="fStep" data-v="1" aria-label="একটা বেশি">${svg("plus", 20, 2)}</button></div></div>
-    <div class="lab">${out ? "বিক্রির ওজন" : mode === "opening" ? "মোট ওজন" : "ওজন"}<div class="seg" role="group" aria-label="ওজনের একক">
+    <div class="lab">${labT("scale", out ? "বিক্রির ওজন" : mode === "opening" ? "মোট ওজন" : "ওজন")}<div class="seg" role="group" aria-label="ওজনের একক">
       <button type="button" data-act="fUnit" data-v="vori">ভরি</button><button type="button" data-act="fUnit" data-v="gram">গ্রাম</button></div></div>
     <div class="wboxes" id="fVori">${wbox("vori", "ভরি")}${wbox("ana", "আনা")}${wbox("rati", "রতি")}${wbox("point", "পয়েন্ট")}</div>
     <div id="fGram"><input class="field left" data-in="fGram" inputmode="decimal" autocomplete="off" placeholder="০.০০ গ্রাম" aria-label="ওজন গ্রামে"></div>
     <div class="muted-sm" id="fEq"></div>
-    ${out ? `<label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">দাম (মোট)<span class="money"><span>৳</span><input data-in="fPrice" inputmode="numeric" autocomplete="off" placeholder="০" aria-label="মোট দাম টাকায়"></span></label>` : ""}
+    ${out ? `<label class="lab" style="flex-direction:column;align-items:stretch;gap:8px">${labT("taka", "দাম (মোট)")}<span class="money"><span>৳</span><input data-in="fPrice" inputmode="numeric" autocomplete="off" placeholder="০" aria-label="মোট দাম টাকায়"></span></label>` : ""}
     ${mode !== "opening" ? `<div class="info tint" id="fAfter"></div>` : ""}
     <div class="info err" id="fErr" role="alert" hidden></div>
   </div>`;
@@ -404,16 +465,17 @@ function makeForm(mode) {
     const b = bucket(entries, s.cat, s.item);
     const tag = `${esc(s.item)} · ${CAT_SHORT[s.cat]}`;
     const picked = !!(s.item && s.cat);
-    if (out) $("fHave").innerHTML = picked ? `<span class="sub">স্টকে আছে · ${tag}</span><b>${toBn(b.pieces)} ${u} · ${W(b.mg)[0]}</b>`
-      : `<span class="sub">${s.item ? "ক্যাটাগরি বাছুন" : "জিনিস আর ক্যাটাগরি বাছুন"}</span>`;
+    const boxL = t => `<span class="info-l">${svg("box", 20, 1.8)}<span class="sub">${t}</span></span>`;
+    if (out) $("fHave").innerHTML = picked ? `${boxL("স্টকে আছে")}<b><span class="info-n">${toBn(b.pieces)}</span> ${u} · ${W(b.mg)[0]}</b>`
+      : boxL(s.item ? "ক্যাটাগরি বাছুন" : "জিনিস আর ক্যাটাগরি বাছুন");
     if ($("fAfter")) $("fAfter").hidden = !picked;
     if ($("fAfter") && picked) {
       if (out) {
         const p = b.pieces - s.pieces, w = b.mg - m;
-        const left = p === 0 && w > 0 && m > 0 ? `<span class="warn">${u} শেষ, কিন্তু ${W(w)[0]} বাকি থাকবে</span>` : `<span class="sub">বাকি থাকবে</span>`;
-        $("fAfter").innerHTML = `${left}<b>${toBn(Math.max(p, 0))} ${u} · ${W(Math.max(w, 0))[0]}</b>`;
+        const left = p === 0 && w > 0 && m > 0 ? `<span class="info-l warn">${svg("box", 20, 1.8)}${u} শেষ, কিন্তু ${W(w)[0]} বাকি</span>` : boxL("বাকি থাকবে");
+        $("fAfter").innerHTML = `${left}<b><span class="info-n">${toBn(Math.max(p, 0))}</span> ${u} · ${W(Math.max(w, 0))[0]}</b>`;
       } else {
-        $("fAfter").innerHTML = `<span class="sub">স্টকে হবে · ${tag}</span><b>${toBn(b.pieces)} → ${toBn(b.pieces + s.pieces)} ${u}<br>${W(b.mg)[0]} → ${W(b.mg + m)[0]}</b>`;
+        $("fAfter").innerHTML = `${boxL("স্টকে হবে")}<b>${toBn(b.pieces)} → ${toBn(b.pieces + s.pieces)} ${u}<br>${W(b.mg)[0]} → ${W(b.mg + m)[0]}</b>`;
       }
     }
     const err = error();
@@ -441,16 +503,13 @@ function makeForm(mode) {
       fillInputs(); update();
     };
     actions.fNewItem = async () => {
-      const name = await promptSheet({ title: "নতুন জিনিস", label: "জিনিসের নাম", ok: "যোগ করুন" });
-      if (!name) return;
-      if (items().includes(name)) { s.item = name; return update(); }
-      if (!needNet()) return;
-      try {
-        await withTimeout(updateDoc(userDoc(), { items: arrayUnion(name) }), SAVE_TIMEOUT);
-        if (!profile.items?.includes(name)) profile.items = [...items(), name];
-        s.item = name; lsSet("lastItem", name);
+      const r = await itemSheet({});
+      if (!r) return;
+      if (items().includes(r.name)) { s.item = r.name; return update(); }
+      if (await addItem(r.name, r.icon)) {
+        s.item = r.name; lsSet("lastItem", r.name);
         $("fChips").innerHTML = chipsHtml(); update();
-      } catch (e) { toast("যোগ হয়নি — আবার চেষ্টা করুন", true); }
+      }
     };
     inputs.fPart = el => {
       const k = el.dataset.k;
@@ -526,10 +585,10 @@ function saveDrafts() { try { localStorage.setItem("setupDrafts", JSON.stringify
 
 function setupScreen() {
   const f = makeForm("opening");
-  const listHtml = () => drafts.length ? drafts.map((d, i) => `<div class="irow">${badge(d.cat, true)}<div class="mid"><div class="t">${esc(d.item)}</div><div class="muted-sm">${toBn(d.pieces)} ${countUnit(d.item)}</div></div>
+  const listHtml = () => drafts.length ? drafts.map((d, i) => `<div class="irow">${ibox(d.item)}<div class="mid"><div class="t">${esc(d.item)}${badge(d.cat, "xs")}</div><div class="muted-sm">${toBn(d.pieces)} ${countUnit(d.item)}</div></div>
       <div class="right"><div style="font-weight:600">${W(d.mg)[0]}</div><div class="muted-sm">${W(d.mg)[1]}</div></div>
       <button type="button" class="icon-btn" data-act="rmDraft" data-i="${i}" aria-label="${esc(d.item)} বাদ দিন">${svg("x", 18, 2)}</button></div>`).join("")
-    : `<div class="empty" style="margin:20px 0">এখনো কিছু যোগ হয়নি</div>`;
+    : `<div class="empty-state" style="margin:20px 0"><span class="es-ic" style="width:64px;height:64px">${svg("tray", 32, 1.4)}</span><div class="muted-sm">এখনো কিছু যোগ হয়নি</div></div>`;
   show("setup", `<section class="screen">
     <div style="margin:0 20px;padding:20px 0 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px">
       <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:13px;color:var(--gt);font-weight:600;letter-spacing:0.5px">প্রথমবার · একবারই</div><button type="button" class="linkbtn" style="color:var(--sub);font-weight:400" data-act="skip">পরে করব</button></div>
@@ -606,11 +665,15 @@ function bindTabbar() {
   };
 }
 
-// One entry in a list (home and history)
-const entryRow = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}">${badge(e.cat, true)}
-    <div class="mid"><div class="t">${esc(e.item)}<span class="tag ${e.type}">${TYPE_NAME[e.type]}</span></div>
-      <div class="muted-sm">${toBn(e.pieces)} ${countUnit(e.item)} · ${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}</div></div>
-    <div class="right"><div style="font-weight:600">${e.type === "out" ? "−" : "+"}${toBn(e.pieces)}</div><div class="muted-sm">${fmtTime(e.at)}</div></div></a>`;
+// One entry in a list (home and history): item picture with an ↑/↓ corner, big ± count
+const entryRow = e => `<a class="irow" href="#detail/${encodeURIComponent(e.id)}">
+    <span class="ibox-wrap">${ibox(e.item)}<span class="dir-pos">${dirDot(e.type)}</span></span>
+    <div class="mid"><div class="t">${esc(e.item)}${badge(e.cat, "xs")}</div>
+      <div class="muted-sm">${W(e.mg)[0]}${e.type === "out" && typeof e.price === "number" ? ` · ${fmtTaka(e.price)}` : ""}</div></div>
+    <div class="big-n ${e.type}">${e.type === "out" ? "−" : "+"}${toBn(e.pieces)}<span class="u"> ${countUnit(e.item)}</span></div></a>`;
+
+// "১২ ভরি ৪ আনা" → big "১২" + "ভরি ৪ আনা"
+const bigFirst = txt => { const i = txt.indexOf(" "); return i > 0 ? `<b>${txt.slice(0, i)}</b> ${txt.slice(i + 1)}` : `<b>${txt}</b>`; };
 
 // ===== Home =====
 function homeScreen() {
@@ -628,18 +691,18 @@ function homeScreen() {
         <div class="status">${online ? `<span class="dot"></span>অনলাইন${lastSync ? ` · শেষ আপডেট ${fmtTime(lastSync)}` : ""}` : `<span class="dot off"></span>অফলাইন`}</div></div>
     </div>
     <a class="stock-strip" href="#stock" aria-label="স্টক দেখুন">
-      ${CATS.map(c => `<span class="ss">${badge(c, true)}<span class="ss-w">${W(t[c].mg)[0]}</span><span class="muted-sm">${toBn(t[c].pieces)}টি</span></span>`).join("")}
+      ${CATS.map(c => `<span class="ss">${badge(c, true)}<span class="ss-w">${bigFirst(W(t[c].mg)[0])}</span><span class="ss-n">${svg("box", 14, 1.8)}${toBn(t[c].pieces)}টি</span></span>`).join("")}
     </a>
     ${saved ? `<div class="saved" role="status"><span class="ck">${svg("check", 16, 2.2)}</span>
       <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">সেভ হয়েছে</div><div class="muted-sm">${esc(lastSaved.text)}</div></div>
       <button type="button" class="linkbtn needs-net" data-act="undo">বাতিল</button></div>` : ""}
-    <div class="summary">
-      <div><div class="muted-sm">আজ যোগ</div><div class="n" style="color:var(--gt)">+${toBn(today.inPieces)}টি</div><div class="muted-sm">${W(today.inMg)[0]}</div></div>
-      <div><div class="muted-sm">আজ বিক্রি</div><div class="n">−${toBn(today.outPieces)}টি</div><div class="muted-sm">${today.priced ? fmtTaka(today.outPrice) : W(today.outMg)[0]}</div></div>
+    ${todays.length ? `<div class="today2">
+      <div class="tb in">${dirDot("in", 40)}<div><div class="tb-n">+${toBn(today.inPieces)}</div><div class="muted-sm">আজ যোগ</div></div></div>
+      <div class="tb out">${dirDot("out", 40)}<div><div class="tb-n">−${toBn(today.outPieces)}</div><div class="muted-sm">আজ বিক্রি${today.priced ? ` · ${fmtTaka(today.outPrice)}` : ""}</div></div></div>
     </div>
-    <div class="group"><div class="group-h"><span class="serif" style="font-size:18px;color:var(--tx)">আজকের এন্ট্রি</span>${todays.length ? `<a href="#history" class="gold-link" style="text-decoration:none">সব হিসাব${svg("chev", 16, 2)}</a>` : ""}</div>
-      ${todays.length ? todays.map(entryRow).join("") : `<div class="empty" style="margin:28px 0">আজ এখনো কোনো এন্ট্রি নেই।<br>নিচের <b style="color:var(--gt)">+</b> চেপে স্টক যোগ বা বিক্রি করুন।</div>`}
-    </div>
+    <div class="group"><div class="group-h"><span class="serif" style="font-size:18px;color:var(--tx)">আজ</span><a href="#history" class="gold-link" style="text-decoration:none">সব হিসাব${svg("chev", 16, 2)}</a></div>
+      ${todays.map(entryRow).join("")}
+    </div>` : emptyState("আজ এখনো কিছু হয়নি")}
   </section>${tabbar("home")}`);
   bindTabbar();
   actions.undo = async () => {
@@ -661,16 +724,16 @@ function stockScreen() {
   const secs = cats.map(c => {
     const rows = all.filter(b => b.cat === c).sort((a, b) => pos(a.item) - pos(b.item) || a.item.localeCompare(b.item));
     const p = rows.reduce((n, b) => n + b.pieces, 0), mg = rows.reduce((n, b) => n + b.mg, 0);
-    return `<div class="cat-sec"><div class="head"><h2>${CAT_NAME[c]}</h2><div class="muted-sm">${toBn(p)}টি · ${W(mg)[0]}</div></div>
-      ${rows.length ? rows.map(b => `<div class="irow">${badge(c, true)}<div class="mid"><div class="t">${esc(b.item)}</div>
-        <div class="muted-sm${b.pieces <= 0 ? " warn" : ""}">${b.pieces <= 0 ? `${countUnit(b.item)} শেষ · ওজন বাকি` : `${toBn(b.pieces)} ${countUnit(b.item)}`}</div></div>
-        <div class="right"><div style="font-weight:600">${W(b.mg)[0]}</div><div class="muted-sm">${W(b.mg)[1]}</div></div></div>`).join("")
+    return `<div class="cat-sec"><div class="head"><h2 class="cat-h">${badge(c, "xs")}${CAT_NAME[c]}</h2><div class="muted-sm">${toBn(p)}টি · ${W(mg)[0]}</div></div>
+      ${rows.length ? rows.map(b => `<div class="irow">${ibox(b.item)}<div class="mid"><div class="t">${esc(b.item)}</div>
+        <div class="muted-sm${b.pieces <= 0 ? " warn" : ""}" style="display:flex;align-items:center;gap:4px">${b.pieces <= 0 ? `${countUnit(b.item)} শেষ · ওজন বাকি` : `${svg("box", 14, 1.8)}${toBn(b.pieces)} ${countUnit(b.item)}`}</div></div>
+        <div class="right"><div class="w-big">${bigFirst(W(b.mg)[0])}</div><div class="muted-sm">${W(b.mg)[1]}</div></div></div>`).join("")
       : `<div class="muted-sm" style="padding:14px 0">কিছু নেই</div>`}</div>`;
   }).join("");
   const tabs = [["all", "সব"], ...CATS.map(c => [c, CAT_BADGE[c]])];
   show("stock", `<section class="screen with-tabs">${appbar("স্টক", null)}
     <div class="tabs4" role="group" aria-label="ক্যাটাগরি">${tabs.map(([k, l]) => `<button type="button" data-act="tab" data-v="${k}" aria-pressed="${k === stockTab}">${l}</button>`).join("")}</div>
-    ${all.length ? secs : `<div class="empty">এখনো কোনো স্টক নেই।<br>নিচের + চেপে 'স্টক যোগ' করুন।</div>`}
+    ${all.length ? secs : emptyState("এখনো কোনো স্টক নেই")}
     <div style="height:24px"></div></section>${tabbar("stock")}`);
   bindTabbar();
   actions.tab = el => { stockTab = el.dataset.v; stockScreen(); };
@@ -699,22 +762,26 @@ function historyScreen() {
   const allItems = [...new Set([...items(), ...entries.map(e => e.item)])];
   const ranges = [["today", "আজ"], ["week", "এই সপ্তাহ"], ["month", "এই মাস"], ["all", "সব সময়"], ["custom", "তারিখ"]];
   const row = entryRow;
-  show("history", `<section class="screen with-tabs">${appbar("হিসাব", null)}
+  const nFilters = (hist.item ? 1 : 0) + (hist.cat ? 1 : 0);
+  show("history", `<section class="screen with-tabs">
+    <div class="hist-top"><h1 class="serif" style="margin:0;font-size:22px">হিসাব</h1>
+      <button type="button" class="filter-btn${nFilters ? " on" : ""}" data-act="hFilter" aria-expanded="${histFilterOpen}">${svg("filter", 16, 2)}ফিল্টার${nFilters ? ` (${toBn(nFilters)})` : ""}</button></div>
     <div class="pills" role="group" aria-label="সময়">${ranges.map(([k, l]) => `<button type="button" class="pill" data-act="hRange" data-v="${k}" aria-pressed="${k === hist.range}">${l}</button>`).join("")}</div>
     ${hist.range === "custom" ? `<div class="dates"><label>থেকে<input type="date" data-in="hFrom" value="${esc(hist.from)}"></label><label>পর্যন্ত<input type="date" data-in="hTo" value="${esc(hist.to)}"></label></div>` : ""}
-    <div class="seg3" role="group" aria-label="ধরন">${[["all", "সব"], ["in", "যোগ"], ["out", "বিক্রি"]].map(([k, l]) => `<button type="button" data-act="hType" data-v="${k}" aria-pressed="${k === hist.type}">${l}</button>`).join("")}</div>
-    <div class="selects">
+    <div class="seg3" role="group" aria-label="ধরন">${[["all", "সব", ""], ["in", "যোগ", "up"], ["out", "বিক্রি", "down"]].map(([k, l, ic]) => `<button type="button" data-act="hType" data-v="${k}" aria-pressed="${k === hist.type}">${ic ? svg(ic, 16, 2.2) : ""}${l}</button>`).join("")}</div>
+    <div class="selects"${histFilterOpen || nFilters ? "" : " hidden"}>
       <select data-in="hItem" aria-label="জিনিস" class="${hist.item ? "on" : ""}"><option value="">জিনিস: সব</option>${allItems.map(n => `<option value="${esc(n)}"${n === hist.item ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
       <select data-in="hCat" aria-label="ক্যাটাগরি" class="${hist.cat ? "on" : ""}"><option value="">ক্যাটাগরি: সব</option>${CATS.map(c => `<option value="${c}"${c === hist.cat ? " selected" : ""}>${CAT_SHORT[c]}</option>`).join("")}</select>
     </div>
-    <div class="summary">
-      <div><div class="muted-sm">মোট যোগ</div><div class="n" style="color:var(--gt)">+${toBn(s.inPieces)}টি</div><div class="muted-sm">${W(s.inMg)[0]}</div></div>
-      <div><div class="muted-sm">মোট বিক্রি</div><div class="n">−${toBn(s.outPieces)}টি</div><div class="muted-sm">${s.priced ? fmtTaka(s.outPrice) : W(s.outMg)[0]}</div></div>
+    <div class="today2 sm">
+      <div class="tb in">${dirDot("in", 32)}<div><div class="tb-n">+${toBn(s.inPieces)}</div><div class="muted-sm">${W(s.inMg)[0]}</div></div></div>
+      <div class="tb out">${dirDot("out", 32)}<div><div class="tb-n">−${toBn(s.outPieces)}</div><div class="muted-sm">${s.priced ? fmtTaka(s.outPrice) : W(s.outMg)[0]}</div></div></div>
     </div>
-    ${groups.length ? groups.map(g => `<div class="group"><div class="group-h">${dayLabel(g.d)}</div>${g.rows.map(row).join("")}</div>`).join("") : `<div class="empty">এই সময়ে কোনো এন্ট্রি নেই</div>`}
+    ${groups.length ? groups.map(g => `<div class="group"><div class="group-h"><span>${dayLabel(g.d)}</span><span>${toBn(g.rows.length)}টি</span></div>${g.rows.map(row).join("")}</div>`).join("") : emptyState("এই সময়ে কিছু নেই", false)}
     <div style="height:24px"></div></section>${tabbar("history")}`);
   bindTabbar();
   actions.hRange = el => { hist.range = el.dataset.v; historyScreen(); };
+  actions.hFilter = () => { histFilterOpen = !histFilterOpen; historyScreen(); };
   actions.hType = el => { hist.type = el.dataset.v; historyScreen(); };
   inputs.hItem = (el, e) => { if (e.type === "change") { hist.item = el.value; historyScreen(); } };
   inputs.hCat = (el, e) => { if (e.type === "change") { hist.cat = el.value; historyScreen(); } };
@@ -729,9 +796,9 @@ function detailScreen(id) {
   const kv = (k, v) => `<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`;
   show("detail", `<section class="screen">${appbar("এন্ট্রির বিস্তারিত", "#history")}
     <div style="margin:8px 20px 0">
-      ${kv("ধরন", TYPE_NAME[e.type])}
+      ${kv("ধরন", `<span style="display:inline-flex;align-items:center;gap:8px">${dirDot(e.type, 24)}${TYPE_NAME[e.type]}</span>`)}
       ${kv("তারিখ", `${fmtWeekday(e.at)}<br><span class="muted-sm" style="font-weight:400">${fmtTime(e.at)}</span>`)}
-      ${kv("জিনিস", esc(e.item))}
+      ${kv("জিনিস", `<span style="display:inline-flex;align-items:center;gap:10px">${ibox(e.item, 36)}${esc(e.item)}</span>`)}
       ${kv("ক্যাটাগরি", badge(e.cat, true))}
       ${kv(countUnit(e.item), toBn(e.pieces))}
       ${kv("ওজন", `${fmtVori(e.mg, { points: true })}<br><span class="muted-sm" style="font-weight:400">${fmtGram(e.mg)}</span>`)}
@@ -764,7 +831,7 @@ function settingsScreen() {
     <div class="set-sec"><div class="set-h">দোকান</div>
       <button type="button" class="set-row tap" data-act="shop"><span>দোকানের নাম</span><span class="sub" style="display:flex;align-items:center;gap:4px">${esc(profile.shopName)}${svg("chev", 18, 1.8)}</span></button></div>
     <div class="set-sec"><div class="set-h">জিনিসের তালিকা</div>
-      ${items().map(n => `<div class="set-row"><span>${esc(n)}</span><button type="button" class="icon-btn needs-net" data-act="rmItem" data-v="${esc(n)}" aria-label="${esc(n)} তালিকা থেকে বাদ দিন">${svg("x", 18, 1.8)}</button></div>`).join("")}
+      ${items().map(n => `<button type="button" class="set-row tap" data-act="editItem" data-v="${esc(n)}">${ibox(n, 40)}<span style="flex:1">${esc(n)}</span><span class="sub" style="display:flex">${svg("chev", 18, 1.8)}</span></button>`).join("")}
       <button type="button" class="btn outline sm needs-net" style="margin-top:10px;border-style:dashed" data-act="addItem">+ নতুন জিনিস</button></div>
     <div class="set-sec"><div class="set-h">দেখানো</div>
       <div class="set-row"><span>ওজন আগে দেখাবে</span>${seg("unit", [["vori", "ভরি"], ["gram", "গ্রাম"]], pref())}</div>
@@ -773,7 +840,8 @@ function settingsScreen() {
       <button type="button" class="set-row tap" data-act="pin"><span>PIN বদলান</span><span class="sub" style="display:flex">${svg("chev", 18, 1.8)}</span></button>
       <div class="set-row"><span>নিজে থেকে লক</span>${seg("lockMin", LOCK_CHOICES.map(m => [String(m), `${toBn(m)} মি.`]), String(profile.lockMinutes || 5))}</div></div>
     <div style="margin:28px 20px 8px"><button type="button" class="btn ghost sm" style="color:var(--danger)" data-act="logout">${svg("out", 20, 1.8)}লগ আউট</button></div>
-    <div class="muted-sm" style="text-align:center;margin:0 20px 28px">${esc(user.email || "")}</div>
+    <div class="muted-sm" style="text-align:center;margin:0 20px 8px">${esc(user.email || "")}</div>
+    <div class="credits">${ICON_CREDITS}</div>
   </section>${tabbar("settings")}`);
   bindTabbar();
   const save = async (data, okMsg) => {
@@ -786,14 +854,21 @@ function settingsScreen() {
     if (v && v !== profile.shopName && await save({ shopName: v }, "নাম বদলানো হয়েছে")) { profile.shopName = v; settingsScreen(); }
   };
   actions.addItem = async () => {
-    const v = await promptSheet({ title: "নতুন জিনিস", label: "জিনিসের নাম", ok: "যোগ করুন" });
-    if (!v) return;
-    if (items().includes(v)) return toast("এই নাম আগেই আছে", true);
-    if (!profile.items) await save({ items: [...DEFAULT_ITEMS, v] }, "যোগ হয়েছে");
-    else await save({ items: arrayUnion(v) }, "যোগ হয়েছে");
+    const r = await itemSheet({});
+    if (!r) return;
+    if (items().includes(r.name)) return toast("এই নাম আগেই আছে", true);
+    if (await addItem(r.name, r.icon)) settingsScreen();
   };
-  actions.rmItem = async el => {
+  actions.editItem = async el => {
     const n = el.dataset.v;
+    const r = await itemSheet({ name: n, icon: itemIcon(n), existing: true });
+    if (!r) return;
+    if (r.icon) {
+      if (r.icon !== itemIcon(n) && await save({ itemIcons: { ...(profile.itemIcons || {}), [n]: r.icon } }, "ছবি বদলানো হয়েছে")) {
+        profile.itemIcons = { ...(profile.itemIcons || {}), [n]: r.icon }; settingsScreen();
+      }
+      return;
+    }
     const left = [...buckets(entries).values()].some(b => b.item === n && (b.pieces > 0 || b.mg > 0));
     if (left) return alertSheet("বাদ দেওয়া যাবে না", `${esc(n)} এখনো স্টকে আছে। আগে বিক্রি করুন বা এন্ট্রি মুছুন।`);
     if (items().length <= 1) return toast("অন্তত একটা জিনিস রাখতে হবে", true);
